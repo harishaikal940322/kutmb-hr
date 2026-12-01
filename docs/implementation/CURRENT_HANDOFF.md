@@ -1196,3 +1196,10 @@ For a future ChatGPT/Codex session:
 7. Preserve existing requirement IDs, SRS, RTM, traceability records, and the System Core / HR Core scope boundary.
 
 Do not infer HR/IT approval, independent review, production readiness or release authorization from a merge or green CI result.
+
+# Sidebar navigation cleanup, 1 December 2026
+
+Owner approved removing the standalone Profil Saya item from the main sidebar because the top-right account dropdown already links to the unified profile workspace. AppSidebar now keeps Papan Pemuka as the sole fixed Ruang Kerja item; Cuti Tahunan and Pentadbiran Sistem remain in their existing groups and permission-driven visibility is unchanged. The Papan Pemuka label was already the current Malay label for Dashboard and was retained.
+
+- Removed only the sidebar item and its now-unused profile route/icon imports. Profile routes, account dropdown link, employee-profile tab, server menu keys, permissions, RBAC, route access and profile functionality remain unchanged. No backend, database, schema, dependency or business-logic changes.
+- Remote source checks: fixed sidebar item list now contains only Papan Pemuka; dashboard title unchanged; no Profile route import remains in AppSidebar; profile active-state special case removed because no profile item is rendered. Local asset build and Chromium review pending Owner pull. Review profile access from top navbar, sidebar groups, collapsed/mobile layouts and both themes. No database operations or manually initiated CI/test run.

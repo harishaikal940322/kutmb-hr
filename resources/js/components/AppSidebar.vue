@@ -5,7 +5,6 @@ import {
     LayoutGrid,
     Menu as MenuIcon,
     UsersRound,
-    UserRound,
 } from '@lucide/vue';
 import { computed } from 'vue';
 import AppLogo from '@/components/AppLogo.vue';
@@ -18,7 +17,7 @@ import {
     SidebarMenuButton,
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
-import { dashboard, profile } from '@/routes';
+import { dashboard } from '@/routes';
 import type { NavItem } from '@/types';
 import { administrationNavigation, visibleAdministrationNavigation } from '@/lib/systemAdministrationNavigation';
 
@@ -27,11 +26,6 @@ const mainNavItems: NavItem[] = [
         title: 'Papan Pemuka',
         href: dashboard(),
         icon: LayoutGrid,
-    },
-    {
-        title: 'Profil Saya',
-        href: profile(),
-        icon: UserRound,
     },
 ];
 const menuCatalog: Record<string, NavItem> = {

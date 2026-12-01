@@ -31,7 +31,7 @@ const isAdminActive = computed(() => administrationNavigation.some((item) => isC
             <SidebarMenuItem v-for="item in items" :key="item.title">
                 <SidebarMenuButton
                     as-child
-                    :is-active="isCurrentUrl(item.href) || (item.title === 'Profil Saya' && isCurrentUrl('/employee-profile'))"
+                    :is-active="isCurrentUrl(item.href)"
                     :tooltip="item.title"
                 >
                     <Link :href="item.href">
