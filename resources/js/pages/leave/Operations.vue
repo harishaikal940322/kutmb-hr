@@ -78,7 +78,6 @@ const previewFields = [
 <template>
     <Head :title="titles[mode]" />
     <div class="@container/leave-module mx-auto flex w-full min-w-0 max-w-[100rem] flex-col bg-background text-foreground">
-        <header class="border-b border-border bg-card px-4 py-4 sm:px-6"><p class="text-xs font-semibold tracking-widest text-primary uppercase">KUTMB · MOD-005</p><p class="text-sm font-semibold">Cuti Tahunan</p></header>
         <div class="grid min-w-0 items-start gap-4 px-3 py-4 sm:px-5 @min-[960px]/leave-module:grid-cols-[14rem_minmax(0,1fr)]">
             <AnnualLeaveNavigation :access="access" :active="mode" />
             <main class="min-w-0 space-y-5 px-1 py-2">

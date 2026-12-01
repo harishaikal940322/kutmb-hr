@@ -1218,3 +1218,10 @@ Owner requested removal of the redundant module masthead and development-environ
 
 - No middleware, environment configuration, route, permission, controller, backend logic, database, schema, or business-rule changes. Environment safeguards and authorization are not implemented by the removed banner and remain untouched.
 - Source-level exact-block and preservation checks passed. Local asset build and Chromium review pending Owner pull; confirm the workspace starts directly with sub-navigation/content in both themes and responsive widths. No database operations or manually initiated CI/tests.
+
+# MOD-005 ledger header cleanup, 1 December 2026
+
+Owner noted that `/leave/annual/ledger` also repeated the module masthead. Removed the redundant `KUTMB · MOD-005 / Cuti Tahunan` top header from the shared `resources/js/pages/leave/Operations.vue` view used by Annual Leave operations routes, including the ledger. This file does not contain the static `Persekitaran pembangunan · akses mengikut kebenaran akaun dan penetapan HR` banner, so no unrelated notice was removed. The page-specific `Data pembangunan` eyebrow and dynamic page title remain.
+
+- Preserved AnnualLeaveNavigation, ledger balances, transaction table, previous/next pagination, report/year-end/record content, route metadata, permissions, and all backend/business logic. No environment safeguards, middleware, routes, controllers, database, or schema changes.
+- Exact-block source check and preservation checks passed. Local asset build and Chromium review pending Owner pull. No database operations or manually initiated tests/CI.
