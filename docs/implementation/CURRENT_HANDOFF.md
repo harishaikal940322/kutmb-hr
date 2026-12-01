@@ -1,3 +1,10 @@
+# Global UI — Account dropdown in top navbar, 1 December 2026
+
+Owner accepted the unified profile presentation and requested moving the account dropdown from the main sidebar footer to the top-right navbar. AppSidebar no longer renders NavUser in the footer; AppSidebarHeader renders the same account menu in the right-aligned header. NavUser now uses a normal dropdown trigger with initials/avatar, truncated account name on larger screens, compact avatar/chevron on small screens, and bottom/end placement with viewport-aware width. Breadcrumbs remain on larger screens and are hidden on narrow phones to leave room for navigation and account controls.
+
+- Existing UserMenuContent reused unchanged, preserving profile link, appearance switch and logout behavior, including existing data-test selectors. Sidebar collapsed/mobile behavior, theme tokens, authorization and routes unchanged. No backend, dependencies, database or business changes.
+- Remote source verification only; local build and Chromium review pending Owner pull. Review desktop, collapsed sidebar, mobile, both modes, dropdown keyboard behavior, profile navigation, appearance and logout.
+
 # Unified personal profile workspace, 1 December 2026
 
 Owner requested combining Profil Pekerja Saya and Profil Saya in the interface. Implemented shared ProfileWorkspace with two route-backed tabs (Akaun & Akses and Maklumat Pekerja), one main sidebar entry, consistent title, styling and active state. Account uses existing /profile; employee tab uses existing /employee-profile and remains governed by the existing employees.self menu visibility. A direct authorized employee route keeps the current tab visible. Menu administration entry is retained for tab visibility and compatibility; no mapping or policy change.
