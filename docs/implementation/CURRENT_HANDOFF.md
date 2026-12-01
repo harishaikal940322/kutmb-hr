@@ -1,3 +1,11 @@
+# System Administration — compact table listings, 1 December 2026
+
+Owner requires compact semantic tables and visible pagination for all system record listings. This slice covers Users, Roles, Permissions, Menu access and role permission-selector matrix. Other modules adopt incrementally.
+
+- Users retain server pagination (20 per page), filters and actions. Existing role, permission and menu catalogs use 10 rows per page; role edit/view expands on demand. Drafts and menu mapping state remain outside pagination. Permission-selector matrix uses 8 submodule rows per group; selected permissions remain in parent form.
+- Shared CompactTablePagination and useCompactPagination, horizontal overflow on narrow screens, theme tokens. No backend, schema, permission policy, dependency or route changes. Standard recorded in AGENTS.md.
+- Remote source structure checks only; local build/typecheck/Chromium review pending Owner pull. No database operations or manually initiated tests/CI. Review page navigation, role save, cross-page menu edits/permission selection, protected entries, desktop/mobile and both themes.
+
 # System Administration — UI/UX refinement, 1 December 2026
 
 Owner authorized GitHub-only implementation and local pull/browser review. Scope is presentation and UI-support changes only; no module business logic, authorization policy, data/schema, routes or feature changes.

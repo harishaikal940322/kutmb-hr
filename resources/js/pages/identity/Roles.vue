@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import CompactTablePagination from '@/components/CompactTablePagination.vue';
+import { useCompactPagination } from '@/composables/useCompactPagination';
 import SystemAdministrationWorkspace from '@/pages/identity/components/SystemAdministrationWorkspace.vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { reactive, ref } from 'vue';
+import { reactive, ref, watch } from 'vue';
 import {
     Dialog,
     DialogContent,
@@ -66,6 +68,15 @@ const drafts = reactive(
         { label: string; permissionCodes: string[]; errors: string[] }
     >,
 );
+const { page: rolePage, total: roleTotal, visible: visibleRoles, pageSize: rolePageSize, setPage: setRolePage } = useCompactPagination(() => props.roles);
+const expandedRole = ref<number | null>(null);
+watch(() => props.roles, (roles) => {
+    for (const role of roles) {
+        if (!drafts[role.id]) drafts[role.id] = { label: role.label, permissionCodes: [...role.permissionCodes], errors: [] };
+    }
+    if (expandedRole.value !== null && !roles.some((role) => role.id === expandedRole.value)) expandedRole.value = null;
+}, { flush: 'sync' });
+function toggleRole(id: number) { expandedRole.value = expandedRole.value === id ? null : id; }
 const savingRole = ref<number | null>(null);
 const selectedTemplate = ref('');
 const pendingTemplate = ref<RoleTemplate | null>(null);
@@ -313,42 +324,13 @@ function deleteRole(role: Role) {
                         </p>
                     </div>
                 </div>
-                <div v-if="roles.length" class="space-y-4">
-                    <article
-                        v-for="role in roles"
-                        :key="role.id"
-                        class="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6"
-                    >
-                        <div
-                            class="mb-5 flex flex-wrap items-start justify-between gap-3"
-                        >
-                            <div class="min-w-0">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <h3 class="text-lg font-semibold">
-                                        {{ role.label }}
-                                    </h3>
-                                    <span
-                                        v-if="role.isSystem"
-                                        class="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary"
-                                        >Protected system role</span
-                                    >
-                                </div>
-                                <p
-                                    class="mt-1 font-mono text-xs text-muted-foreground"
-                                >
-                                    {{ role.code }}
-                                </p>
-                            </div>
-                            <span
-                                class="rounded-full bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground"
-                                >{{ role.userCount }}
-                                {{
-                                    role.userCount === 1 ? 'account' : 'accounts'
-                                }}</span
-                            >
-                        </div>
-
-                        <form
+                <div class="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+<div class="overflow-x-auto" tabindex="0" role="region" aria-label="Configured roles table">
+    <table class="w-full min-w-[36rem] text-left text-sm">
+        <thead class="bg-muted/40 text-xs text-muted-foreground"><tr><th scope="col" class="px-3 py-2 font-semibold text-left">Role / key</th><th scope="col" class="px-3 py-2 font-semibold text-left">Accounts</th><th scope="col" class="px-3 py-2 font-semibold text-left">Permissions</th><th scope="col" class="px-3 py-2 font-semibold text-left">Type</th><th scope="col" class="px-3 py-2 font-semibold text-right">Action</th></tr></thead>
+        <tbody><template v-for="role in visibleRoles" :key="role.id">
+<tr class="border-t border-border hover:bg-muted/20"><td class="px-3 py-2 align-middle"><p class="font-medium">{{ role.label }}</p><p class="break-all font-mono text-xs text-muted-foreground">{{ role.code }}</p></td><td class="px-3 py-2 align-middle tabular-nums">{{ role.userCount }}</td><td class="px-3 py-2 align-middle tabular-nums">{{ role.permissionCodes.length }}</td><td class="px-3 py-2 align-middle"><span class="rounded bg-muted px-1.5 py-0.5 text-xs">{{ role.isSystem ? 'Protected' : 'Custom' }}</span></td><td class="px-3 py-2 align-middle text-right whitespace-nowrap"><button type="button" class="min-h-8 rounded-md border border-input px-2.5 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" :aria-expanded="expandedRole === role.id" @click="toggleRole(role.id)">{{ expandedRole === role.id ? 'Close' : role.isSystem ? 'View' : 'Manage' }}</button></td></tr>
+<tr v-if="expandedRole === role.id" class="border-t border-border bg-muted/10"><td colspan="5" class="p-3">                        <form
                             v-if="!role.isSystem"
                             class="space-y-5"
                             @submit.prevent="saveRole(role)"
@@ -438,19 +420,13 @@ function deleteRole(role: Role) {
                                 this screen.
                             </p>
                         </div>
-                    </article>
-                </div>
-                <div
-                    v-else
-                    class="rounded-xl border border-dashed border-border px-6 py-12 text-center"
-                >
-                    <h3 class="font-semibold">No roles configured</h3>
-                    <p class="mt-2 text-sm text-muted-foreground">
-                        Create a role to begin organizing system permissions.
-                    </p>
-                </div>
-            </section>
-        </main>
+</td></tr></template><tr v-if="!roles.length"><td colspan="5" class="px-3 py-8 text-center text-sm text-muted-foreground">No roles configured. Create a role to begin organizing system permissions.</td></tr></tbody>
+    </table>
+</div>
+<CompactTablePagination :total="roleTotal" :page="rolePage" :page-size="rolePageSize" label="Halaman peranan" @change="setRolePage" />
+</div>
+</section>
+</main>
     </SystemAdministrationWorkspace>
     <Dialog
         :open="pendingTemplate !== null"

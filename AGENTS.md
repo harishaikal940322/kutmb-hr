@@ -16,6 +16,12 @@
 - Keep requirement and test IDs stable. Update SRS/RTM and the traceability CSV/XLSX master together only when approved requirements actually change; use the existing change-control process for normative scope changes.
 - Laravel, Vue and MySQL are the selected stack families. Follow the existing application architecture and current code conventions. Do not introduce a new folder layout, API topology, hosting model, package or infrastructure without a specific need and accepted decision.
 
+## Owner directive — Compact table listings (1 December 2026)
+
+- All system record listings must use semantic tables, compact rows and visible pagination (including one-page and empty results). Keep essential detail within cells; use a separate/expandable detail or form for large content. On narrow displays retain the table inside a horizontally scrollable region rather than large cards. Preserve theme tokens, keyboard access, search/filter behavior, authorization and business rules.
+- Apply to new UI and incremental refinements. Existing non-administration modules are not silently rewritten by this slice. Use server pagination where available; for existing bounded catalogs client pagination is acceptable and must preserve form selections/drafts across pages.
+- Owner authorizes direct GitHub main commits for System Administration UI/UX refinements with local build and browser review by Owner after pulling; remote source review is not runtime verification.
+
 ## Security boundaries
 
 - Backend authorization is authoritative; Vue permission hints are presentation only. Preserve active-account checks, per-target authorization, last-admin safety, fresh authorization after privilege changes, validation and relevant audit behavior.

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CompactTablePagination from '@/components/CompactTablePagination.vue';
+import { useCompactPagination } from '@/composables/useCompactPagination';
 import SystemAdministrationWorkspace from '@/pages/identity/components/SystemAdministrationWorkspace.vue';
 import { Head } from '@inertiajs/vue3';
 
@@ -10,7 +12,8 @@ type Permission = {
     systemOnly: boolean;
 };
 
-defineProps<{ permissions: Permission[] }>();
+const props = defineProps<{ permissions: Permission[] }>();
+const { page, total, visible, pageSize, setPage } = useCompactPagination(() => props.permissions);
 </script>
 
 <template>
@@ -55,45 +58,13 @@ defineProps<{ permissions: Permission[] }>();
                         registered
                     </p>
                 </div>
-                <div v-if="permissions.length" class="divide-y divide-border">
-                    <article
-                        v-for="permission in permissions"
-                        :key="permission.code"
-                        class="grid gap-3 px-5 py-4 @min-[560px]/admin-content:grid-cols-[minmax(0,1fr)_auto] @min-[560px]/admin-content:items-center sm:px-6"
-                    >
-                        <div class="min-w-0 space-y-1">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <h3 class="font-semibold">
-                                    {{ permission.label }}
-                                </h3>
-                                <span
-                                    v-if="permission.systemOnly"
-                                    class="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary"
-                                    >System only</span
-                                >
-                            </div>
-                            <p class="font-mono text-xs break-all text-muted-foreground">
-                                {{ permission.code }}
-                            </p>
-                            <p
-                                class="max-w-3xl text-sm leading-5 text-muted-foreground"
-                            >
-                                {{ permission.description }}
-                            </p>
-                        </div>
-                        <span
-                            class="w-fit rounded-md bg-muted px-2.5 py-1.5 text-xs font-medium text-muted-foreground"
-                            >{{ permission.group }}</span
-                        >
-                    </article>
-                </div>
-                <div v-else class="px-6 py-12 text-center">
-                    <h3 class="font-semibold">No permissions registered</h3>
-                    <p class="mt-2 text-sm text-muted-foreground">
-                        Permission definitions appear here when a protected system
-                        action is added.
-                    </p>
-                </div>
+                <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Available permissions table">
+    <table class="w-full min-w-[36rem] text-left text-sm">
+        <thead class="bg-muted/40 text-xs text-muted-foreground"><tr><th scope="col" class="px-3 py-2 font-semibold text-left">Permission / key</th><th scope="col" class="px-3 py-2 font-semibold text-left">Group</th><th scope="col" class="px-3 py-2 font-semibold text-left">Type</th></tr></thead>
+        <tbody><tr v-for="permission in visible" :key="permission.code" class="border-t border-border hover:bg-muted/20"><td class="px-3 py-2 align-middle"><p class="font-medium">{{ permission.label }}</p><p class="break-all font-mono text-xs text-muted-foreground">{{ permission.code }}</p><p class="max-w-xl text-xs leading-5 text-muted-foreground">{{ permission.description }}</p></td><td class="px-3 py-2 align-middle">{{ permission.group }}</td><td class="px-3 py-2 align-middle"><span class="rounded bg-muted px-1.5 py-0.5 text-xs whitespace-nowrap">{{ permission.systemOnly ? 'System only' : 'Assignable' }}</span></td></tr><tr v-if="!permissions.length"><td colspan="3" class="px-3 py-8 text-center text-sm text-muted-foreground">No permissions registered.</td></tr></tbody>
+    </table>
+</div>
+<CompactTablePagination :total="total" :page="page" :page-size="pageSize" label="Halaman kebenaran" @change="setPage" />
             </section>
         </main>
     </SystemAdministrationWorkspace>

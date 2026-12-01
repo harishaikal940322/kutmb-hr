@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import CompactTablePagination from '@/components/CompactTablePagination.vue';
+import { computed, reactive, ref, watch } from 'vue';
 
 type Permission = {
     code: string;
@@ -17,6 +18,11 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:modelValue': [value: string[]] }>();
 const query = ref('');
 const expanded = ref<string[]>([]);
+const groupPages = reactive<Record<string, number>>({});
+const matrixPageSize = 8;
+watch(query, () => { for (const key of Object.keys(groupPages)) delete groupPages[key]; });
+function groupPage(name: string, total: number) { return Math.max(1, Math.min(groupPages[name] ?? 1, Math.ceil(total / matrixPageSize))); }
+function matrixRows<T>(name: string, rows: T[]) { const start = (groupPage(name, rows.length) - 1) * matrixPageSize; return rows.slice(start, start + matrixPageSize); }
 const assignable = computed(() =>
     props.permissions.filter((p) => !p.systemOnly),
 );
@@ -132,8 +138,8 @@ function togglePermission(code: string, checked: boolean) {
                 v-if="query.trim() || expanded.includes(group.name)"
                 class="p-3"
             >
-                <div class="hidden overflow-x-auto sm:block">
-                    <table class="w-full text-left text-sm">
+                <div class="overflow-x-auto" tabindex="0" role="region" :aria-label="group.name + ' permissions table'">
+                    <table class="w-full min-w-[28rem] text-left text-xs">
                         <thead>
                             <tr>
                                 <th scope="col" class="p-2">Submodule</th>
@@ -149,7 +155,7 @@ function togglePermission(code: string, checked: boolean) {
                         </thead>
                         <tbody>
                             <tr
-                                v-for="row in group.rows"
+                                v-for="row in matrixRows(group.name, group.rows)"
                                 :key="row.name"
                                 class="border-t border-border"
                             >
@@ -213,36 +219,7 @@ function togglePermission(code: string, checked: boolean) {
                         </tbody>
                     </table>
                 </div>
-                <div class="space-y-3 sm:hidden">
-                    <div v-for="row in group.rows" :key="row.name">
-                        <h4 class="text-sm font-semibold">{{ row.name }}</h4>
-                        <label
-                            v-for="permission in row.permissions"
-                            :key="permission.code"
-                            class="flex min-h-11 cursor-pointer items-start gap-2 py-2 text-sm"
-                            ><input
-                                type="checkbox"
-                                :checked="modelValue.includes(permission.code)"
-                                class="mt-1 size-4 accent-primary focus-visible:ring-2 focus-visible:ring-ring"
-                                @change="
-                                    togglePermission(
-                                        permission.code,
-                                        ($event.target as HTMLInputElement)
-                                            .checked,
-                                    )
-                                "
-                            /><span
-                                ><span class="block"
-                                    >{{ permission.action }}:
-                                    {{ permission.label }}</span
-                                ><span
-                                    class="block font-mono text-xs break-all text-muted-foreground"
-                                    >{{ permission.code }}</span
-                                ></span
-                            ></label
-                        >
-                    </div>
-                </div>
+                <CompactTablePagination :total="group.rows.length" :page="groupPage(group.name, group.rows.length)" :page-size="matrixPageSize" :label="'Halaman ' + group.name" @change="groupPages[group.name] = $event" />
             </div>
         </div>
     </fieldset>

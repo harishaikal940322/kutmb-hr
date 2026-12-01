@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompactTablePagination from '@/components/CompactTablePagination.vue';
 import SystemAdministrationWorkspace from '@/pages/identity/components/SystemAdministrationWorkspace.vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { Search, Plus, UsersRound, ShieldCheck, X } from '@lucide/vue';
@@ -147,18 +148,19 @@ function changeStatus() {
             </form>
 
             <section class="overflow-hidden rounded-xl border border-border bg-card shadow-sm" :aria-busy="loading">
-                <header class="flex items-center justify-between border-b border-border p-5"><div><h2 class="font-semibold">Senarai akaun</h2><p class="text-sm text-muted-foreground" aria-live="polite">{{ pagination.total }} pengguna</p></div><span v-if="loading" class="text-sm text-muted-foreground">Memuatkan…</span></header>
-                <div v-if="users.length" class="divide-y divide-border">
-                    <div class="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] gap-4 bg-muted/40 px-5 py-3 text-xs font-semibold text-muted-foreground @min-[960px]/admin-content:grid"><span>Nama / Nama pengguna</span><span>Peranan</span><span>Status</span><span>Tindakan</span></div>
-                    <article v-for="user in users" :key="user.id" class="grid gap-3 px-5 py-4 sm:grid-cols-2 @min-[960px]/admin-content:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] @min-[960px]/admin-content:items-center">
-                        <div class="flex min-w-0 items-center gap-3"><span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"><UsersRound class="size-5" /></span><div class="min-w-0"><p class="break-words font-medium">{{ user.displayName }}</p><p class="break-all font-mono text-xs text-muted-foreground">@{{ user.username }}</p></div></div>
-                        <div class="flex flex-wrap gap-1.5"><span v-for="item in user.roles" :key="item.id" class="rounded-md bg-muted px-2 py-1 text-xs">{{ item.label }}</span><span v-if="!user.roles.length" class="text-xs text-muted-foreground">Tiada peranan</span></div>
-                        <span class="w-fit rounded-full px-2.5 py-1 text-xs font-semibold" :class="user.status === 'ACTIVE' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-muted text-muted-foreground'">{{ user.status === 'ACTIVE' ? 'Aktif' : 'Tidak aktif' }}</span>
-                        <button v-if="user.canManage" :class="buttonClass" type="button" @click="openEdit(user)">Urus</button><span v-else-if="canManage" class="inline-flex items-center gap-1 text-xs text-muted-foreground"><ShieldCheck class="size-4" /> Dilindungi</span><span v-else class="text-xs text-muted-foreground">Baca sahaja</span>
-                    </article>
-                </div>
-                <div v-else class="p-12 text-center"><h3 class="font-semibold">{{ activeFilter ? 'Tiada padanan' : 'Belum ada pengguna' }}</h3><p class="mt-2 text-sm text-muted-foreground">{{ activeFilter ? 'Cuba ubah penapis carian.' : 'Akaun akan muncul selepas didaftarkan.' }}</p></div>
-                <nav v-if="pagination.lastPage > 1" class="flex items-center justify-between gap-3 border-t border-border p-4" aria-label="Halaman pengguna"><button type="button" :class="buttonClass" :disabled="pagination.currentPage <= 1 || loading" @click="visitPage(pagination.currentPage - 1)">Sebelum</button><span class="text-xs text-muted-foreground">{{ pagination.currentPage }} / {{ pagination.lastPage }}</span><button type="button" :class="buttonClass" :disabled="pagination.currentPage >= pagination.lastPage || loading" @click="visitPage(pagination.currentPage + 1)">Seterusnya</button></nav>
+                <header class="flex items-center justify-between border-b border-border px-3 py-2.5"><div><h2 class="font-semibold">Senarai akaun</h2><p class="text-sm text-muted-foreground" aria-live="polite">{{ pagination.total }} pengguna</p></div><span v-if="loading" class="text-sm text-muted-foreground">Memuatkan…</span></header>
+                <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Jadual pengguna">
+    <table class="w-full min-w-[36rem] text-left text-sm">
+        <thead class="bg-muted/40 text-xs text-muted-foreground"><tr><th scope="col" class="px-3 py-2 font-semibold text-left">Pengguna</th><th scope="col" class="px-3 py-2 font-semibold text-left">Peranan</th><th scope="col" class="px-3 py-2 font-semibold text-left">Status</th><th scope="col" class="px-3 py-2 font-semibold text-right">Tindakan</th></tr></thead>
+        <tbody><tr v-for="user in users" :key="user.id" class="border-t border-border hover:bg-muted/20">
+<td class="px-3 py-2 align-middle"><div class="flex items-center gap-2"><span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"><UsersRound class="size-4" aria-hidden="true" /></span><div class="min-w-0"><p class="break-words font-medium leading-5">{{ user.displayName }}</p><p class="break-all font-mono text-xs leading-4 text-muted-foreground">@{{ user.username }}</p></div></div></td>
+<td class="px-3 py-2 align-middle"><div class="flex flex-wrap gap-1"><span v-for="item in user.roles" :key="item.id" class="rounded bg-muted px-1.5 py-0.5 text-xs">{{ item.label }}</span><span v-if="!user.roles.length" class="text-xs text-muted-foreground">Tiada peranan</span></div></td>
+<td class="px-3 py-2 align-middle"><span class="inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold" :class="user.status === 'ACTIVE' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-muted text-muted-foreground'">{{ user.status === 'ACTIVE' ? 'Aktif' : 'Tidak aktif' }}</span></td>
+<td class="px-3 py-2 align-middle text-right whitespace-nowrap"><button v-if="user.canManage" class="min-h-8 rounded-md border border-input px-2.5 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" type="button" @click="openEdit(user)">Urus</button><span v-else-if="canManage" class="inline-flex items-center gap-1 text-xs text-muted-foreground"><ShieldCheck class="size-3.5" /> Dilindungi</span><span v-else class="text-xs text-muted-foreground">Baca sahaja</span></td>
+</tr><tr v-if="!users.length"><td colspan="4" class="px-3 py-8 text-center text-sm text-muted-foreground">{{ activeFilter ? 'Tiada padanan. Cuba ubah penapis carian.' : 'Belum ada pengguna.' }}</td></tr></tbody>
+    </table>
+</div>
+<CompactTablePagination :total="pagination.total" :page="pagination.currentPage" :page-size="pagination.perPage" :busy="loading" label="Halaman pengguna" @change="visitPage($event)" />
             </section>
         </main>
     </SystemAdministrationWorkspace>

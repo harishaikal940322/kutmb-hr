@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CompactTablePagination from '@/components/CompactTablePagination.vue';
+import { useCompactPagination } from '@/composables/useCompactPagination';
 import SystemAdministrationWorkspace from '@/pages/identity/components/SystemAdministrationWorkspace.vue';
 import { Head, useForm } from '@inertiajs/vue3';
 
@@ -18,6 +20,7 @@ type MenuEntry = {
 };
 
 const props = defineProps<{ menus: MenuEntry[]; permissions: Permission[] }>();
+const { page, total, visible, pageSize, setPage } = useCompactPagination(() => props.menus);
 const form = useForm({
     mappings: Object.fromEntries(
         props.menus.map((menu) => [menu.key, menu.permission]),
@@ -72,65 +75,13 @@ const form = useForm({
                             Menu names, links, and order remain code-managed.
                         </p>
                     </div>
-                    <div v-if="menus.length" class="divide-y divide-border">
-                        <article
-                            v-for="menu in menus"
-                            :key="menu.key"
-                            class="grid gap-4 px-5 py-4 sm:px-6 @min-[720px]/admin-content:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)] @min-[720px]/admin-content:items-center"
-                        >
-                            <div class="min-w-0 space-y-1">
-                                <h3 class="font-semibold">{{ menu.label }}</h3>
-                                <p
-                                    class="font-mono text-xs break-all text-muted-foreground"
-                                >
-                                    {{ menu.key }}
-                                </p>
-                                <p class="text-xs break-all text-muted-foreground">
-                                    {{ menu.href }}
-                                </p>
-                            </div>
-                            <div class="space-y-2">
-                                <label
-                                    :for="`menu-permission-${menu.key}`"
-                                    class="text-sm font-medium"
-                                    >Required permission</label
-                                >
-                                <select
-                                    :id="`menu-permission-${menu.key}`"
-                                    v-model="form.mappings[menu.key]"
-                                    :name="`mappings[${menu.key}]`"
-                                    :disabled="!menu.editable"
-                                    required
-                                    class="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
-                                >
-                                    <option
-                                        v-for="permission in permissions"
-                                        :key="permission.code"
-                                        :value="permission.code"
-                                    >
-                                        {{ permission.label }} —
-                                        {{ permission.code }}
-                                    </option>
-                                </select>
-                                <p
-                                    v-if="!menu.editable"
-                                    class="text-xs text-muted-foreground"
-                                >
-                                    This administration entry uses a protected
-                                    permission.
-                                </p>
-                            </div>
-                        </article>
-                    </div>
-                    <div v-else class="px-6 py-12 text-center">
-                        <h3 class="font-semibold">
-                            No navigation items registered
-                        </h3>
-                        <p class="mt-2 text-sm text-muted-foreground">
-                            Navigation entries will appear here when added to the
-                            application.
-                        </p>
-                    </div>
+                    <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Registered navigation table">
+    <table class="w-full min-w-[36rem] text-left text-sm">
+        <thead class="bg-muted/40 text-xs text-muted-foreground"><tr><th scope="col" class="px-3 py-2 font-semibold text-left">Navigation / key</th><th scope="col" class="px-3 py-2 font-semibold text-left">Required permission</th><th scope="col" class="px-3 py-2 font-semibold text-left">Type</th></tr></thead>
+        <tbody><tr v-for="menu in visible" :key="menu.key" class="border-t border-border hover:bg-muted/20"><td class="px-3 py-2 align-middle"><p class="font-medium">{{ menu.label }}</p><p class="break-all font-mono text-xs text-muted-foreground">{{ menu.key }}</p><p class="break-all text-xs text-muted-foreground">{{ menu.href }}</p></td><td class="px-3 py-2 align-middle"><label :for="'menu-permission-' + menu.key" class="sr-only">Required permission for {{ menu.label }}</label><select :id="'menu-permission-' + menu.key" v-model="form.mappings[menu.key]" :name="'mappings[' + menu.key + ']'" :disabled="!menu.editable" required class="h-9 w-full min-w-[14rem] max-w-[26rem] rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"><option v-for="permission in permissions" :key="permission.code" :value="permission.code">{{ permission.label }} — {{ permission.code }}</option></select></td><td class="px-3 py-2 align-middle"><span class="rounded bg-muted px-1.5 py-0.5 text-xs">{{ menu.editable ? 'Editable' : 'Protected' }}</span></td></tr><tr v-if="!menus.length"><td colspan="3" class="px-3 py-8 text-center text-sm text-muted-foreground">No navigation items registered.</td></tr></tbody>
+    </table>
+</div>
+<CompactTablePagination :total="total" :page="page" :page-size="pageSize" label="Halaman akses menu" @change="setPage" />
                 </section>
                 <p
                     v-if="form.errors.mappings"
