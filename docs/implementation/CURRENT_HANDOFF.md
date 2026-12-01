@@ -1274,3 +1274,16 @@ Owner approved refining the Pengurusan rekod section on /employees/{employeeId} 
 - No schema, migration, route, permission, HR policy or business-rule changes. No database operations, tests, CI, local build or Chromium walkthrough were run for this change. Owner should pull and inspect /employees/{employeeId} with accounts that have different combinations of employee-edit, assignment and account-link permissions, and verify each panel opens, submits and displays validation feedback correctly in both themes and at mobile widths.
 
 Files: resources/js/pages/employees/Show.vue, EmployeeEditForm.vue, AssignmentForm.vue, AccountLinkForm.vue, and this handoff.
+
+
+# MOD-005 HR-assisted leave recording UI refinement, 1 December 2026
+
+Refined the /leave/annual/record page (the record mode in resources/js/pages/leave/Operations.vue) to make HR-assisted submissions easier to scan and complete.
+
+- Reorganized the existing form into four clearly numbered sections: employee/applicant selection, leave type/session/date details, staff reason and HR recording justification/evidence, and final consent confirmation.
+- Added a selected-employee summary after selection, clarified that the employee remains the applicant while the HR account is the operator, and clarified that the employee dropdown contains active linked staff.
+- Improved field spacing, input sizing, labels, required/optional hints, date/session guidance, validation feedback and submit/loading/success states. The responsive layout uses the existing corporate theme tokens and remains compatible with light and dark modes.
+- Preserved the original form fields and payload, endpoint POST /leave/annual/record, UUID idempotency key, client date constraints, server-side validation, consent acknowledgement, employee-as-applicant / HR-as-operator semantics, permission gate, audit behaviour and all backend workflow rules. No new fields or business rules were introduced.
+- No route, controller, database, schema, migration, permission or HR policy changes. No tests, CI, database commands, local build or Chromium walkthrough were run. Owner should pull and inspect the page in both themes and at mobile/desktop widths, verify AL/EL and full/half-day field states, and perform a permitted synthetic submission to confirm server validation and the success flow.
+
+Files: resources/js/pages/leave/Operations.vue and docs/implementation/CURRENT_HANDOFF.md.
