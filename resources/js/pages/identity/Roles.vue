@@ -2,16 +2,9 @@
 import CompactTablePagination from '@/components/CompactTablePagination.vue';
 import { useCompactPagination } from '@/composables/useCompactPagination';
 import SystemAdministrationWorkspace from '@/pages/identity/components/SystemAdministrationWorkspace.vue';
-import { Head, router, useForm } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
+import { Plus } from '@lucide/vue';
 import { reactive, ref, watch } from 'vue';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
 import PermissionSelector from './components/PermissionSelector.vue';
 
 type Permission = {
@@ -33,26 +26,13 @@ type Role = {
     permissionCodes: string[];
 };
 
-type RoleTemplate = {
-    key: string;
-    label: string;
-    description: string;
-    permissions: string[];
-    available: boolean;
-};
 const props = defineProps<{
     roles: Role[];
     permissions: Permission[];
-    templates: RoleTemplate[];
 }>();
 const assignablePermissions = props.permissions.filter(
     (permission) => !permission.systemOnly,
 );
-const createForm = useForm({
-    code: '',
-    label: '',
-    permission_codes: [] as string[],
-});
 const drafts = reactive(
     Object.fromEntries(
         props.roles.map((role) => [
@@ -78,38 +58,6 @@ watch(() => props.roles, (roles) => {
 }, { flush: 'sync' });
 function toggleRole(id: number) { expandedRole.value = expandedRole.value === id ? null : id; }
 const savingRole = ref<number | null>(null);
-const selectedTemplate = ref('');
-const pendingTemplate = ref<RoleTemplate | null>(null);
-const templateSelect = ref<HTMLSelectElement | null>(null);
-const cancelTemplateButton = ref<HTMLButtonElement | null>(null);
-function closeTemplateDialog() {
-    pendingTemplate.value = null;
-}
-function confirmTemplate() {
-    if (!pendingTemplate.value) return;
-    createForm.permission_codes = [...pendingTemplate.value.permissions];
-    selectedTemplate.value = pendingTemplate.value.key;
-    closeTemplateDialog();
-}
-function applyTemplate(event: Event) {
-    const select = event.target as HTMLSelectElement;
-    if (!select.value) {
-        selectedTemplate.value = '';
-        return;
-    }
-    const template = props.templates.find((item) => item.key === select.value);
-    if (!template || !template.available) {
-        select.value = selectedTemplate.value;
-        return;
-    }
-    if (createForm.permission_codes.length) {
-        select.value = selectedTemplate.value;
-        pendingTemplate.value = template;
-        return;
-    }
-    createForm.permission_codes = [...template.permissions];
-    selectedTemplate.value = template.key;
-}
 function conflicts(role: Role) {
     return role.permissionCodes.filter(
         (code) =>
@@ -179,135 +127,6 @@ function deleteRole(role: Role) {
                 </p>
             </header>
 
-            <section
-                class="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6"
-                aria-labelledby="create-role-heading"
-            >
-                <div class="mb-5 space-y-1">
-                    <h2 id="create-role-heading" class="text-lg font-semibold">
-                        Create a role
-                    </h2>
-                    <p class="text-sm text-muted-foreground">
-                        Role keys are permanent identifiers. Use a short lowercase
-                        name with hyphens.
-                    </p>
-                </div>
-                <form
-                    class="grid gap-5 @min-[1050px]/admin-content:grid-cols-[minmax(13rem,0.7fr)_minmax(14rem,1fr)_minmax(0,2fr)] @min-[1050px]/admin-content:items-start"
-                    @submit.prevent="
-                        createForm.post('/administration/access/roles', {
-                            preserveScroll: true,
-                            onSuccess: () => {
-                                createForm.reset();
-                                selectedTemplate = '';
-                            },
-                        })
-                    "
-                >
-                    <div class="space-y-2">
-                        <label for="role-code" class="text-sm font-medium"
-                            >Role key</label
-                        >
-                        <input
-                            id="role-code"
-                            v-model="createForm.code"
-                            name="code"
-                            required
-                            maxlength="80"
-                            pattern="[a-z][a-z0-9-]*"
-                            placeholder="account-reviewer"
-                            class="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        />
-                        <p
-                            v-if="createForm.errors.code"
-                            class="text-sm text-destructive"
-                            role="alert"
-                        >
-                            {{ createForm.errors.code }}
-                        </p>
-                    </div>
-                    <div class="space-y-2">
-                        <label for="role-label" class="text-sm font-medium"
-                            >Display name</label
-                        >
-                        <input
-                            id="role-label"
-                            v-model="createForm.label"
-                            name="label"
-                            required
-                            maxlength="160"
-                            placeholder="Account Reviewer"
-                            class="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        />
-                        <p
-                            v-if="createForm.errors.label"
-                            class="text-sm text-destructive"
-                            role="alert"
-                        >
-                            {{ createForm.errors.label }}
-                        </p>
-                    </div>
-                    <div class="min-w-0 space-y-3">
-                        <label for="role-template" class="block text-sm font-medium"
-                            >Optional role template</label
-                        >
-                        <select
-                            id="role-template"
-                            ref="templateSelect"
-                            :value="selectedTemplate"
-                            class="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring"
-                            @change="applyTemplate"
-                        >
-                            <option value="">Choose a template</option>
-                            <option
-                                v-for="template in templates"
-                                :key="template.key"
-                                :value="template.key"
-                                :disabled="!template.available"
-                            >
-                                {{ template.label
-                                }}{{ template.available ? '' : ' (unavailable)' }}
-                            </option>
-                        </select>
-                        <p
-                            v-for="template in templates"
-                            :key="template.key"
-                            class="text-xs text-muted-foreground"
-                        >
-                            {{ template.label }}: {{ template.description }}
-                            <span v-if="!template.available"
-                                >Required permissions are unavailable.</span
-                            ><span v-else
-                                >Includes
-                                {{ template.permissions.join(', ') }}.</span
-                            >
-                        </p>
-                        <PermissionSelector
-                            v-model="createForm.permission_codes"
-                            :permissions="permissions"
-                        />
-                        <p
-                            v-if="createForm.errors.permission_codes"
-                            class="text-sm text-destructive"
-                            role="alert"
-                        >
-                            {{ createForm.errors.permission_codes }}
-                        </p>
-                    </div>
-                    <div class="lg:col-span-3 lg:flex lg:justify-end">
-                        <button
-                            type="submit"
-                            :disabled="createForm.processing"
-                            class="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60 lg:w-auto"
-                        >
-                            {{
-                                createForm.processing ? 'Creating…' : 'Create role'
-                            }}
-                        </button>
-                    </div>
-                </form>
-            </section>
-
             <section class="space-y-4" aria-labelledby="existing-roles-heading">
                 <div class="flex flex-wrap items-end justify-between gap-3">
                     <div>
@@ -323,6 +142,7 @@ function deleteRole(role: Role) {
                             access catalog
                         </p>
                     </div>
+                    <Link href="/administration/access/roles/create" class="inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring"><Plus class="size-4" aria-hidden="true" /> Create role</Link>
                 </div>
                 <div class="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
 <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Configured roles table">
@@ -428,54 +248,4 @@ function deleteRole(role: Role) {
 </section>
 </main>
     </SystemAdministrationWorkspace>
-    <Dialog
-        :open="pendingTemplate !== null"
-        @update:open="
-            (open) => {
-                if (!open) closeTemplateDialog();
-            }
-        "
-    >
-        <DialogContent
-            :show-close-button="false"
-            @open-auto-focus="
-                (event) => {
-                    event.preventDefault();
-                    cancelTemplateButton?.focus();
-                }
-            "
-            @close-auto-focus="
-                (event) => {
-                    event.preventDefault();
-                    templateSelect?.focus();
-                }
-            "
-        >
-            <DialogHeader>
-                <DialogTitle>Replace permission selection?</DialogTitle>
-                <DialogDescription
-                    >Applying {{ pendingTemplate?.label }} replaces the current
-                    permission selection. You can review and edit it before
-                    saving the role.</DialogDescription
-                >
-            </DialogHeader>
-            <DialogFooter>
-                <button
-                    ref="cancelTemplateButton"
-                    type="button"
-                    class="min-h-11 rounded-md border border-input px-4 text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-                    @click="closeTemplateDialog"
-                >
-                    Cancel
-                </button>
-                <button
-                    type="button"
-                    class="min-h-11 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring"
-                    @click="confirmTemplate"
-                >
-                    Replace selection
-                </button>
-            </DialogFooter>
-        </DialogContent>
-    </Dialog>
 </template>

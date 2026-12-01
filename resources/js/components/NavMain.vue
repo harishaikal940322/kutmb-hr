@@ -21,7 +21,7 @@ const props = defineProps<{
 
 const { isCurrentUrl } = useCurrentUrl();
 const adminEntry = computed(() => props.adminItems[0]);
-const isAdminActive = computed(() => administrationNavigation.some((item) => isCurrentUrl(item.href)));
+const isAdminActive = computed(() => administrationNavigation.some((item) => isCurrentUrl(item.href) || (item.section === 'roles' && isCurrentUrl('/administration/access/roles/create'))));
 </script>
 
 <template>

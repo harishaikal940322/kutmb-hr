@@ -1,3 +1,11 @@
+# System Administration — dedicated Create Role page, 1 December 2026
+
+Owner accepted the compact paginated listing refinement and delegated the Create Role presentation decision. Chosen dedicated page rather than modal because the permission matrix needs substantial responsive workspace.
+
+- GET /administration/access/roles/create (iam.roles.create) under the existing protected/can:iam.rbac.manage route group, rendering identity/CreateRole with the same permission and template catalog. Existing role POST/PATCH/DELETE, validation, transaction, audit and return-to-index redirect unchanged.
+- Roles listing retains its compact table, pagination and edit/view actions; creation form now opens through Create role. Create page retains permission matrix, template replacement confirmation, field validation and cancel/back navigation; secondary sidebar stays on Roles and primary administration stays active. Template reference is expandable.
+- Remote GitHub source inspection only; local asset build, typecheck, route inspection and Chromium review pending Owner pull. No database operation, migration, new permissions or manually initiated CI/test run.
+
 # System Administration — compact table listings, 1 December 2026
 
 Owner requires compact semantic tables and visible pagination for all system record listings. This slice covers Users, Roles, Permissions, Menu access and role permission-selector matrix. Other modules adopt incrementally.

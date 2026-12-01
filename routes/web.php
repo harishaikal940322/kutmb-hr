@@ -61,6 +61,7 @@ Route::middleware(['protected', 'can:iam.rbac.manage'])
     ->name('iam.')
     ->group(function (): void {
         Route::get('roles', [IdentityRoleController::class, 'index'])->name('roles.index');
+        Route::get('roles/create', [IdentityRoleController::class, 'create'])->name('roles.create');
         Route::post('roles', [IdentityRoleController::class, 'store'])->name('roles.store');
         Route::patch('roles/{role}', [IdentityRoleController::class, 'update'])->name('roles.update');
         Route::delete('roles/{role}', [IdentityRoleController::class, 'destroy'])->name('roles.destroy');

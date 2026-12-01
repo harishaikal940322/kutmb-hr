@@ -37,6 +37,14 @@ class IdentityRoleController extends Controller
         ]);
     }
 
+    public function create(PermissionCatalog $catalog): Response
+    {
+        return Inertia::render('identity/CreateRole', [
+            'permissions' => $catalog->rows(),
+            'templates' => $catalog->templates(),
+        ]);
+    }
+
     public function store(Request $request, PermissionCatalog $catalog): RedirectResponse
     {
         $assignable = $catalog->assignableCodes();
