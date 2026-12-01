@@ -1225,3 +1225,10 @@ Owner noted that `/leave/annual/ledger` also repeated the module masthead. Remov
 
 - Preserved AnnualLeaveNavigation, ledger balances, transaction table, previous/next pagination, report/year-end/record content, route metadata, permissions, and all backend/business logic. No environment safeguards, middleware, routes, controllers, database, or schema changes.
 - Exact-block source check and preservation checks passed. Local asset build and Chromium review pending Owner pull. No database operations or manually initiated tests/CI.
+
+# Annual Leave parent navigation active state, 1 December 2026
+
+Fixed the main sidebar active state for the Cuti Tahunan module. The module item now remains highlighted on `/leave/annual` and every nested route under `/leave/annual/`, including ledger, reports, year-end, adjustments and settlements. Matching is segment-aware (`pathname === '/leave/annual' || pathname.startsWith('/leave/annual/')`), so similarly named paths such as `/leave/annual-other` do not activate the module.
+
+- Implemented in `resources/js/components/NavMain.vue` using the existing reactive pathname from `useCurrentUrl`. Papan Pemuka and Pentadbiran Sistem active-state behavior is unchanged. No routes, permissions, backend, database, or business logic changed.
+- Source checks cover the exact root path, nested path boundary and unrelated prefix path. Local asset build and Chromium review pending Owner pull; verify ledger and other nested routes plus dashboard/admin navigation. No database operations or manually initiated tests/CI.

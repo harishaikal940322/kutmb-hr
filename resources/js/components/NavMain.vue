@@ -19,7 +19,16 @@ const props = defineProps<{
     adminItems: NavItem[];
 }>();
 
-const { isCurrentUrl } = useCurrentUrl();
+const { currentUrl, isCurrentUrl } = useCurrentUrl();
+const isAnnualLeavePath = computed(() =>
+    currentUrl.value === '/leave/annual' ||
+    currentUrl.value.startsWith('/leave/annual/'),
+);
+function isModuleItemActive(item: NavItem) {
+    return item.href === '/leave/annual'
+        ? isAnnualLeavePath.value
+        : isCurrentUrl(item.href);
+}
 const adminEntry = computed(() => props.adminItems[0]);
 const isAdminActive = computed(() => administrationNavigation.some((item) => isCurrentUrl(item.href) || (item.section === 'roles' && isCurrentUrl('/administration/access/roles/create'))));
 </script>
@@ -31,7 +40,7 @@ const isAdminActive = computed(() => administrationNavigation.some((item) => isC
             <SidebarMenuItem v-for="item in items" :key="item.title">
                 <SidebarMenuButton
                     as-child
-                    :is-active="isCurrentUrl(item.href)"
+                    :is-active="isModuleItemActive(item)"
                     :tooltip="item.title"
                 >
                     <Link :href="item.href">
