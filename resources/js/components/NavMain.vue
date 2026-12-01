@@ -12,6 +12,7 @@ import { useCurrentUrl } from '@/composables/useCurrentUrl';
 import type { NavItem } from '@/types';
 import { computed } from 'vue';
 import { administrationNavigation } from '@/lib/systemAdministrationNavigation';
+import { toUrl } from '@/lib/utils';
 
 const props = defineProps<{
     items: NavItem[];
@@ -19,18 +20,32 @@ const props = defineProps<{
     adminItems: NavItem[];
 }>();
 
-const { currentUrl, isCurrentUrl } = useCurrentUrl();
-const isAnnualLeavePath = computed(() =>
-    currentUrl.value === '/leave/annual' ||
-    currentUrl.value.startsWith('/leave/annual/'),
-);
-function isModuleItemActive(item: NavItem) {
-    return item.href === '/leave/annual'
-        ? isAnnualLeavePath.value
-        : isCurrentUrl(item.href);
+const { currentUrl } = useCurrentUrl();
+function normalizePath(path: string) {
+    let normalized = path.split('?')[0].split('#')[0];
+    while (normalized.length > 1 && normalized.endsWith('/')) {
+        normalized = normalized.slice(0, -1);
+    }
+    return normalized || '/';
+}
+function isNavigationItemActive(href: NavItem['href']) {
+    const hrefValue = toUrl(href);
+
+    if (!hrefValue) {
+        return false;
+    }
+
+    const targetPath = normalizePath(hrefValue);
+    const currentPath = normalizePath(currentUrl.value);
+
+    return targetPath === '/'
+        ? currentPath === '/'
+        : currentPath === targetPath || currentPath.startsWith(targetPath + '/');
 }
 const adminEntry = computed(() => props.adminItems[0]);
-const isAdminActive = computed(() => administrationNavigation.some((item) => isCurrentUrl(item.href) || (item.section === 'roles' && isCurrentUrl('/administration/access/roles/create'))));
+const isAdminActive = computed(() =>
+    administrationNavigation.some((item) => isNavigationItemActive(item.href)),
+);
 </script>
 
 <template>
@@ -40,7 +55,7 @@ const isAdminActive = computed(() => administrationNavigation.some((item) => isC
             <SidebarMenuItem v-for="item in items" :key="item.title">
                 <SidebarMenuButton
                     as-child
-                    :is-active="isModuleItemActive(item)"
+                    :is-active="isNavigationItemActive(item.href)"
                     :tooltip="item.title"
                 >
                     <Link :href="item.href">
@@ -57,7 +72,7 @@ const isAdminActive = computed(() => administrationNavigation.some((item) => isC
             <SidebarMenuItem v-for="item in moduleItems" :key="item.title">
                 <SidebarMenuButton
                     as-child
-                    :is-active="isCurrentUrl(item.href)"
+                    :is-active="isNavigationItemActive(item.href)"
                     :tooltip="item.title"
                 >
                     <Link :href="item.href">
