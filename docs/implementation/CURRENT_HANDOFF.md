@@ -1203,3 +1203,11 @@ Owner approved removing the standalone Profil Saya item from the main sidebar be
 
 - Removed only the sidebar item and its now-unused profile route/icon imports. Profile routes, account dropdown link, employee-profile tab, server menu keys, permissions, RBAC, route access and profile functionality remain unchanged. No backend, database, schema, dependency or business-logic changes.
 - Remote source checks: fixed sidebar item list now contains only Papan Pemuka; dashboard title unchanged; no Profile route import remains in AppSidebar; profile active-state special case removed because no profile item is rendered. Local asset build and Chromium review pending Owner pull. Review profile access from top navbar, sidebar groups, collapsed/mobile layouts and both themes. No database operations or manually initiated CI/test run.
+
+# Dashboard v2 — Corporate HR Workspace, 1 December 2026
+
+Owner approved the first UI/UX refinement of the KUTMB HR dashboard. Replaced the account/profile introduction and static active-session panel with a compact corporate-navy welcome header and responsive module cards. All dashboard copy is Malay. The duplicate profile links were removed; the unified profile remains accessible from the top-right account dropdown.
+
+- Module cards are derived client-side from the existing shared `visibleMenuKeys`: Annual Leave follows the same four keys used by the sidebar; Employee Management requires `employees.index`; Organization Management requires either organization references or approval offices and links to an available route; System Administration requires one of the existing administration navigation keys and links to the first visible entry. No permission names, role assignments, routes, server payloads, or backend authorization were changed.
+- Cards include no fabricated counts, balances, session status, analytics, or notifications. Empty state explains that no modules are available. Responsive grid, keyboard focus styles, reduced-motion handling, and existing light/dark theme tokens are used.
+- Source inspection and structural checks only. Local `npm run build` and Chromium visual review are pending Owner pull. Review Staff, HR, and System Admin accounts with different visible menus, mobile/tablet widths, and both themes. No database operations, migrations, or manually initiated tests/CI.
