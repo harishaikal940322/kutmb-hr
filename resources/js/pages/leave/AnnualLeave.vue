@@ -69,12 +69,6 @@ function submitRequest() {
 <template>
     <Head title="Cuti Tahunan" />
     <div class="@container/leave-module mx-auto flex w-full min-w-0 max-w-[100rem] flex-col bg-background text-foreground">
-        <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-4 sm:px-6">
-            <div><p class="text-xs font-semibold tracking-[0.12em] text-primary uppercase">KUTMB · MOD-005</p><p class="text-sm font-semibold">Cuti Tahunan</p></div>
-        </header>
-        <div class="border-b border-primary/15 bg-primary/[0.045] px-4 py-2.5 text-xs leading-5 text-muted-foreground sm:px-6">
-            Persekitaran pembangunan · akses mengikut kebenaran akaun dan penetapan HR.
-        </div>
         <div class="grid min-w-0 items-start gap-4 px-3 py-4 sm:gap-5 sm:px-5 @min-[960px]/leave-module:grid-cols-[14rem_minmax(0,1fr)]">
             <AnnualLeaveNavigation :access="access" :active="section" />
             <section class="@container/leave-content min-w-0" aria-labelledby="annual-heading">
