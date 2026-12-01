@@ -2,10 +2,8 @@
 import { Link, usePage } from '@inertiajs/vue3';
 import {
     CalendarDays,
-    KeyRound,
     LayoutGrid,
     Menu as MenuIcon,
-    ShieldCheck,
     UsersRound,
     UserRound,
 } from '@lucide/vue';
@@ -24,6 +22,7 @@ import {
 } from '@/components/ui/sidebar';
 import { dashboard, profile } from '@/routes';
 import type { NavItem } from '@/types';
+import { administrationNavigation, visibleAdministrationNavigation } from '@/lib/systemAdministrationNavigation';
 
 const mainNavItems: NavItem[] = [
     {
@@ -73,26 +72,6 @@ const menuCatalog: Record<string, NavItem> = {
         href: '/organization/references',
         icon: UsersRound,
     },
-    'users.index': {
-        title: 'Pengguna',
-        href: '/users',
-        icon: UsersRound,
-    },
-    'iam.roles.index': {
-        title: 'Peranan',
-        href: '/administration/access/roles',
-        icon: ShieldCheck,
-    },
-    'iam.permissions.index': {
-        title: 'Kebenaran',
-        href: '/administration/access/permissions',
-        icon: KeyRound,
-    },
-    'iam.menus.index': {
-        title: 'Akses Menu',
-        href: '/administration/access/menus',
-        icon: MenuIcon,
-    },
 };
 const page = usePage<{ visibleMenuKeys: string[] }>();
 const moduleKeys = new Set(['leave.annual.index', 'leave.annual.entitlements', 'leave.calendar.drafts.index', 'leave.policy.drafts.index']);
@@ -101,17 +80,9 @@ const moduleItems = computed(() =>
         ? [menuCatalog['leave.annual.index']]
         : [],
 );
-const systemAdministrationKeys = new Set([
-    'users.index',
-    'iam.roles.index',
-    'iam.permissions.index',
-    'iam.menus.index',
-]);
+const systemAdministrationKeys = new Set<string>(administrationNavigation.map((item) => item.key));
 const systemAdministrationItems = computed(() =>
-    page.props.visibleMenuKeys
-        .filter((key) => systemAdministrationKeys.has(key))
-        .map((key) => menuCatalog[key])
-        .filter((item): item is NavItem => item !== undefined),
+    visibleAdministrationNavigation(page.props.visibleMenuKeys),
 );
 const workspaceItems = computed(() => [
     ...mainNavItems,

@@ -1,24 +1,17 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
-import { ChevronDown, Settings2 } from '@lucide/vue';
-import {
-    Collapsible,
-    CollapsibleContent,
-    CollapsibleTrigger,
-} from '@/components/ui/collapsible';
+import { Settings2 } from '@lucide/vue';
 import {
     SidebarGroup,
     SidebarGroupLabel,
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
-    SidebarMenuSub,
-    SidebarMenuSubButton,
-    SidebarMenuSubItem,
 } from '@/components/ui/sidebar';
 import { useCurrentUrl } from '@/composables/useCurrentUrl';
 import type { NavItem } from '@/types';
-import { ref, watch } from 'vue';
+import { computed } from 'vue';
+import { administrationNavigation } from '@/lib/systemAdministrationNavigation';
 
 const props = defineProps<{
     items: NavItem[];
@@ -27,16 +20,8 @@ const props = defineProps<{
 }>();
 
 const { isCurrentUrl } = useCurrentUrl();
-const isAdminOpen = ref(
-    props.adminItems.some((item) => isCurrentUrl(item.href)),
-);
-
-watch(
-    () => props.adminItems.some((item) => isCurrentUrl(item.href)),
-    (hasActiveAdminItem) => {
-        if (hasActiveAdminItem) isAdminOpen.value = true;
-    },
-);
+const adminEntry = computed(() => props.adminItems[0]);
+const isAdminActive = computed(() => administrationNavigation.some((item) => isCurrentUrl(item.href)));
 </script>
 
 <template>
@@ -74,52 +59,16 @@ watch(
             </SidebarMenuItem>
         </SidebarMenu>
     </SidebarGroup>
-    <SidebarGroup v-if="adminItems.length" class="px-2 py-0">
+    <SidebarGroup v-if="adminEntry" class="px-2 py-0">
         <SidebarMenu>
-            <Collapsible
-                v-if="adminItems.length"
-                v-model:open="isAdminOpen"
-                as-child
-            >
-                <SidebarMenuItem>
-                    <CollapsibleTrigger as-child>
-                        <SidebarMenuButton
-                            :is-active="
-                                adminItems.some((item) =>
-                                    isCurrentUrl(item.href),
-                                )
-                            "
-                            tooltip="Pentadbiran Sistem"
-                            aria-label="Buka atau tutup menu Pentadbiran Sistem"
-                        >
-                            <Settings2 />
-                            <span>Pentadbiran Sistem</span>
-                            <ChevronDown
-                                class="ml-auto transition-transform"
-                                :class="isAdminOpen ? 'rotate-180' : ''"
-                            />
-                        </SidebarMenuButton>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent>
-                        <SidebarMenuSub>
-                            <SidebarMenuSubItem
-                                v-for="item in adminItems"
-                                :key="item.title"
-                            >
-                                <SidebarMenuSubButton
-                                    as-child
-                                    :is-active="isCurrentUrl(item.href)"
-                                >
-                                    <Link :href="item.href">
-                                        <component :is="item.icon" />
-                                        <span>{{ item.title }}</span>
-                                    </Link>
-                                </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
-                        </SidebarMenuSub>
-                    </CollapsibleContent>
-                </SidebarMenuItem>
-            </Collapsible>
+            <SidebarMenuItem>
+                <SidebarMenuButton as-child :is-active="isAdminActive" tooltip="Pentadbiran Sistem">
+                    <Link :href="adminEntry.href">
+                        <Settings2 />
+                        <span>Pentadbiran Sistem</span>
+                    </Link>
+                </SidebarMenuButton>
+            </SidebarMenuItem>
         </SidebarMenu>
     </SidebarGroup>
 </template>

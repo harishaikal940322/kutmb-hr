@@ -1,3 +1,13 @@
+# System Administration — UI/UX refinement, 1 December 2026
+
+Owner authorized GitHub-only implementation and local pull/browser review. Scope is presentation and UI-support changes only; no module business logic, authorization policy, data/schema, routes or feature changes.
+
+- Added a shared administration navigation catalog and workspace, adapting the accepted Cuti Tahunan secondary-sidebar pattern: module header, grouped navigation, active state, responsive container-query layout, mobile toggle and semantic theme tokens.
+- Main sidebar now links to the first visible administration page (users, roles, permissions, menus in existing order). Existing server-provided visibleMenuKeys controls submenu visibility; server route authorization and menu-permission mappings are unchanged.
+- Applied the workspace to existing user directory, roles, permission catalog and menu-access pages; removed redundant access-management tabs; adapted dense grids to the available content width. Existing forms, actions, validation, data and routes preserved.
+- Verification: remote source inspection and structural patch checks only. Local asset build, type checks and Chromium review pending Owner pull; no destructive commands, database changes, or manually initiated test/CI runs. Review administrator, directory-only account and account without admin visibility; desktop/tablet/mobile, dark/light, active links and existing actions.
+- Status: UI refinement source delivered for Owner review; not a formal QA/UAT or production approval. MOD-005 checkpoint below remains unchanged.
+
 # MOD-005 — Development resume checkpoint, 26 November 2026
 
 **Read this checkpoint first.** Consolidated at Owner request to preserve progress before continuing. This is an implementation inventory, not new HR policy, code freeze, release acceptance or evidence of completed tests. Older dated entries below remain historical; use this checkpoint and linked decisions for current scope.
