@@ -1,77 +1,57 @@
 <script setup lang="ts">
 import { useForm } from '@inertiajs/vue3';
+
 type Reference = { id: number; code: string; name: string };
+
 const props = defineProps<{
     employeeId: number;
     units: Reference[];
     categories: Reference[];
 }>();
 const form = useForm({ unit_id: '', category_id: '', effective_from: '' });
+
+const inputClass = 'min-h-10 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const buttonClass = 'inline-flex min-h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+
 function submit() {
-    form.post(`/employees/${props.employeeId}/assignments`, {
+    form.post('/employees/' + props.employeeId + '/assignments', {
         preserveScroll: true,
-        errorBag: `assignment-${props.employeeId}`,
+        errorBag: 'assignment-' + props.employeeId,
         onSuccess: () => form.reset(),
     });
 }
 </script>
+
 <template>
-    <form
-        class="mt-4 grid gap-3 rounded-md border p-3 sm:grid-cols-2"
-        @submit.prevent="submit"
-    >
-        <p class="text-sm sm:col-span-2">
-            Penempatan baharu akan menamatkan penempatan terbuka sebelumnya
-            sehari sebelum tarikh mula.
+    <form class="grid gap-4 sm:grid-cols-2" @submit.prevent="submit">
+        <p class="rounded-lg bg-muted/50 px-3 py-2.5 text-xs leading-5 text-muted-foreground sm:col-span-2">
+            Penempatan baharu akan menamatkan penempatan terbuka sebelumnya sehari sebelum tarikh mula.
         </p>
-        <label class="grid gap-1 text-sm"
-            >Tarikh mula<input
-                v-model="form.effective_from"
-                required
-                type="date"
-                class="min-h-10 rounded-md border bg-background px-3"
-            /><span class="text-destructive">{{
-                form.errors.effective_from
-            }}</span></label
-        >
-        <label class="grid gap-1 text-sm"
-            >Unit<select
-                v-model="form.unit_id"
-                required
-                class="min-h-10 rounded-md border bg-background px-3"
-            >
+        <label class="grid gap-1.5 text-sm font-medium">
+            Tarikh mula
+            <input v-model="form.effective_from" :class="inputClass" required type="date" />
+            <span v-if="form.errors.effective_from" class="text-xs font-normal text-destructive">{{ form.errors.effective_from }}</span>
+        </label>
+        <label class="grid gap-1.5 text-sm font-medium">
+            Unit
+            <select v-model="form.unit_id" :class="inputClass" required>
                 <option value="">Pilih unit</option>
-                <option v-for="unit in units" :key="unit.id" :value="unit.id">
-                    {{ unit.code }} — {{ unit.name }}
-                </option></select
-            ><span class="text-destructive">{{
-                form.errors.unit_id
-            }}</span></label
-        >
-        <label class="grid gap-1 text-sm"
-            >Kategori<select
-                v-model="form.category_id"
-                required
-                class="min-h-10 rounded-md border bg-background px-3"
-            >
+                <option v-for="unit in units" :key="unit.id" :value="unit.id">{{ unit.code }} — {{ unit.name }}</option>
+            </select>
+            <span v-if="form.errors.unit_id" class="text-xs font-normal text-destructive">{{ form.errors.unit_id }}</span>
+        </label>
+        <label class="grid gap-1.5 text-sm font-medium">
+            Kategori
+            <select v-model="form.category_id" :class="inputClass" required>
                 <option value="">Pilih kategori</option>
-                <option
-                    v-for="category in categories"
-                    :key="category.id"
-                    :value="category.id"
-                >
-                    {{ category.code }} — {{ category.name }}
-                </option></select
-            ><span class="text-destructive">{{
-                form.errors.category_id
-            }}</span></label
-        >
-        <button
-            type="submit"
-            :disabled="form.processing || !units.length || !categories.length"
-            class="min-h-10 rounded-md bg-primary px-4 text-primary-foreground disabled:opacity-50"
-        >
-            Rekod penempatan
-        </button>
+                <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.code }} — {{ category.name }}</option>
+            </select>
+            <span v-if="form.errors.category_id" class="text-xs font-normal text-destructive">{{ form.errors.category_id }}</span>
+        </label>
+        <div class="flex items-end sm:col-span-2">
+            <button type="submit" :disabled="form.processing || !units.length || !categories.length" :class="buttonClass">
+                {{ form.processing ? 'Menyimpan…' : 'Rekod penempatan' }}
+            </button>
+        </div>
     </form>
 </template>

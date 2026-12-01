@@ -102,14 +102,62 @@ function formatDate(value: string | null) {
         <section v-if="canEdit || canAssign || canLink" class="space-y-3" aria-labelledby="employee-actions">
             <div>
                 <h2 id="employee-actions" class="font-semibold">Pengurusan rekod</h2>
-                <p class="text-sm text-muted-foreground">Tindakan yang dipaparkan mengikut kebenaran akaun anda.</p>
+                <p class="text-sm text-muted-foreground">Pilih tindakan yang diperlukan. Setiap panel dibuka secara berasingan.</p>
             </div>
-            <div class="grid gap-3 lg:grid-cols-2">
-                <EmployeeEditForm v-if="canEdit" :employee="employee" />
-                <AccountLinkForm v-if="canLink" :employee-id="employee.id" :linked-user-id="employee.user_id ?? null" :accounts="accounts" />
-                <details v-if="canAssign" class="rounded-lg border border-border bg-card p-4">
-                    <summary class="cursor-pointer text-sm font-semibold">Rekod penempatan baharu</summary>
-                    <AssignmentForm :employee-id="employee.id" :units="units" :categories="categories" />
+
+            <div class="space-y-2">
+                <details v-if="canEdit" class="group overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+                    <summary class="flex min-h-[4.25rem] cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                        <span class="flex min-w-0 items-center gap-3">
+                            <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold tracking-wide text-primary">PR</span>
+                            <span class="min-w-0">
+                                <span class="block text-sm font-semibold text-foreground">Sunting maklumat pekerja</span>
+                                <span class="mt-0.5 block text-xs leading-5 text-muted-foreground">Kemaskini identiti dan tarikh perkhidmatan pekerja.</span>
+                            </span>
+                        </span>
+                        <svg class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m6 9 6 6 6-6" />
+                        </svg>
+                    </summary>
+                    <div class="border-t border-border bg-muted/10 px-4 py-4 sm:px-5">
+                        <EmployeeEditForm :employee="employee" />
+                    </div>
+                </details>
+
+                <details v-if="canAssign" class="group overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+                    <summary class="flex min-h-[4.25rem] cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                        <span class="flex min-w-0 items-center gap-3">
+                            <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold tracking-wide text-primary">PN</span>
+                            <span class="min-w-0">
+                                <span class="block text-sm font-semibold text-foreground">Rekod penempatan baharu</span>
+                                <span class="mt-0.5 block text-xs leading-5 text-muted-foreground">Tambah unit atau kategori pekerjaan mengikut tarikh kuat kuasa.</span>
+                            </span>
+                        </span>
+                        <svg class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m6 9 6 6 6-6" />
+                        </svg>
+                    </summary>
+                    <div class="border-t border-border bg-muted/10 px-4 py-4 sm:px-5">
+                        <AssignmentForm :employee-id="employee.id" :units="units" :categories="categories" />
+                    </div>
+                </details>
+
+                <details v-if="canLink" class="group overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+                    <summary class="flex min-h-[4.25rem] cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                        <span class="flex min-w-0 items-center gap-3">
+                            <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold tracking-wide text-primary">AK</span>
+                            <span class="min-w-0">
+                                <span class="block text-sm font-semibold text-foreground">Pautan akaun pengguna</span>
+                                <span class="mt-0.5 block text-xs leading-5 text-muted-foreground">Paut atau nyahpaut akaun sistem kepada rekod pekerja.</span>
+                            </span>
+                        </span>
+                        <svg class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m6 9 6 6 6-6" />
+                        </svg>
+                    </summary>
+                    <div class="border-t border-border bg-muted/10 px-4 py-4 sm:px-5">
+                        <AccountLinkForm :employee-id="employee.id" :linked-user-id="employee.user_id ?? null" :accounts="accounts" />
+                    </div>
                 </details>
             </div>
         </section>

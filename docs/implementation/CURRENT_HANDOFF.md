@@ -1262,3 +1262,15 @@ Refined the employee directory at /employees and separated employee creation and
 Files: resources/js/pages/employees/Index.vue, new Create.vue and Show.vue, app/Http/Controllers/EmployeeFoundationController.php, app/Http/Controllers/EmployeeAssignmentController.php, app/Http/Controllers/EmployeeAccountLinkController.php, routes/web.php, tests/Feature/Employee/EmployeeSearchTest.php, and tests/Feature/Employee/EmployeeFoundationTest.php.
 
 No schema, migration, HR policy, employee validation rule, transaction, audit meaning, permission grant or business workflow was changed. Existing local-development/production fail-closed safeguards remain on the employee route group. Verify locally: directory search, page 1/page 2, empty results, create wizard step navigation and server validation returning to the relevant step, detail view, edit, account link/unlink and assignment history/actions with the relevant synthetic permissions.
+
+
+# MOD-004 Employee record actions UI refinement, 1 December 2026
+
+Owner approved refining the Pengurusan rekod section on /employees/{employeeId} after browser review showed an unbalanced two-column layout: the expanded employee edit form sat beside a collapsed assignment panel that stretched to the same height, leaving a large blank area.
+
+- Replaced the two-column action area with a full-width vertical stack of independent native disclosure panels. Employee edit, new assignment, and account linking are each collapsed by default and appear only when the existing hr.employees.manage, hr.assignments.manage, and hr.accounts.link permissions allow them.
+- Moved the disclosure wrapper to the page so each action has one clear summary, a concise description, a small category marker, a visible chevron that rotates while open, and a consistently styled content area. The form components now render their forms directly instead of nesting additional disclosure elements.
+- Restyled form controls, validation messages and submit buttons for consistent spacing, focus visibility, light/dark theme tokens and responsive layout. Existing Inertia methods, URLs, error bags, preserve-scroll behavior, form payloads, reset behavior, validation, authorization, audit handling and controller logic remain unchanged.
+- No schema, migration, route, permission, HR policy or business-rule changes. No database operations, tests, CI, local build or Chromium walkthrough were run for this change. Owner should pull and inspect /employees/{employeeId} with accounts that have different combinations of employee-edit, assignment and account-link permissions, and verify each panel opens, submits and displays validation feedback correctly in both themes and at mobile widths.
+
+Files: resources/js/pages/employees/Show.vue, EmployeeEditForm.vue, AssignmentForm.vue, AccountLinkForm.vue, and this handoff.
