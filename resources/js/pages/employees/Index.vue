@@ -1,18 +1,15 @@
 <script setup lang="ts">
-import { Head, router, useForm } from '@inertiajs/vue3';
+import CompactTablePagination from '@/components/CompactTablePagination.vue';
+import { Head, Link, router } from '@inertiajs/vue3';
 import { ref } from 'vue';
-import AccountLinkForm from './AccountLinkForm.vue';
-import AssignmentForm from './AssignmentForm.vue';
-import EmployeeEditForm from './EmployeeEditForm.vue';
-type Reference = { id: number; code: string; name: string };
+
 type Employee = {
     id: number;
     employee_no: string;
     display_name: string;
     service_start: string;
-    confirmation_date: string | null;
     service_end: string | null;
-    user_id: number | null;
+    user_id?: number | null;
 };
 type Assignment = {
     employee_id: number;
@@ -21,240 +18,141 @@ type Assignment = {
     unit_name: string;
     category_name: string;
 };
+type Paginator<T> = {
+    data: T[];
+    current_page: number;
+    per_page: number;
+    total: number;
+};
+
 const props = defineProps<{
-    employees: Employee[];
+    employees: Paginator<Employee>;
     filters: { search: string };
-    units: Reference[];
-    categories: Reference[];
-    canCreate: boolean;
-    canAssign: boolean;
-    canLink: boolean;
-    accounts: { id: number; username: string }[];
     assignments: Assignment[];
+    today: string;
+    canCreate: boolean;
+    canLink: boolean;
 }>();
+
 const search = ref(props.filters.search);
-function searchEmployees() {
-    router.get(
-        '/employees',
-        { search: search.value },
-        { preserveState: true, replace: true },
-    );
-}
-const form = useForm({
-    employee_no: '',
-    display_name: '',
-    service_start: '',
-    confirmation_date: '',
-    service_end: '',
-    effective_from: '',
-    unit_id: '',
-    category_id: '',
-});
-function submit() {
-    form.post('/employees', {
+const loading = ref(false);
+const inputClass = 'h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const buttonClass = 'inline-flex min-h-10 items-center justify-center rounded-lg border border-input bg-background px-3 text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+const primaryClass = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+
+function visitPage(page = 1, useDraft = false) {
+    router.get('/employees', {
+        search: (useDraft ? search.value : props.filters.search) || undefined,
+        page,
+    }, {
+        preserveState: true,
         preserveScroll: true,
-        onSuccess: () => form.reset(),
+        replace: true,
+        onStart: () => { loading.value = true; },
+        onFinish: () => { loading.value = false; },
     });
 }
+function resetSearch() {
+    search.value = '';
+    visitPage(1, true);
+}
+function assignmentFor(employeeId: number) {
+    return props.assignments.find((item) => item.employee_id === employeeId);
+}
+function serviceStatus(employee: Employee) {
+    if (employee.service_start > props.today) {
+        return { label: 'Belum mula', class: 'bg-sky-500/10 text-sky-700 dark:text-sky-300' };
+    }
+    if (employee.service_end && employee.service_end < props.today) {
+        return { label: 'Tamat', class: 'bg-muted text-muted-foreground' };
+    }
+    return { label: 'Aktif', class: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' };
+}
+function formatDate(value: string) {
+    return new Intl.DateTimeFormat('ms-MY', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+    }).format(new Date(value + 'T00:00:00'));
+}
 </script>
+
 <template>
-    <Head title="Pekerja" />
-    <main class="mx-auto w-full max-w-5xl space-y-8 px-4 py-8 sm:px-6">
-        <header>
-            <h1 class="text-3xl font-semibold">Pekerja</h1>
-            <p class="mt-2 text-sm text-muted-foreground">
-                Direktori pembangunan tempatan untuk data sintetik.
-            </p>
+    <Head title="Direktori Pekerja" />
+    <main class="mx-auto w-full max-w-7xl min-w-0 space-y-6 px-4 py-6 sm:px-6">
+        <header class="flex flex-wrap items-start justify-between gap-4">
+            <div class="space-y-2">
+                <p class="text-xs font-semibold tracking-[0.14em] text-primary uppercase">MOD-004 · Pekerja &amp; Organisasi</p>
+                <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Direktori Pekerja</h1>
+                <p class="max-w-2xl text-sm leading-6 text-muted-foreground">Urus rekod asas pekerja, maklumat perkhidmatan dan penempatan organisasi.</p>
+            </div>
+            <Link v-if="canCreate" href="/employees/create" :class="primaryClass">+ Tambah pekerja</Link>
         </header>
-        <section
-            v-if="canCreate"
-            class="space-y-4"
-            aria-labelledby="new-employee"
-        >
-            <h2 id="new-employee" class="text-xl font-semibold">
-                Tambah pekerja
-            </h2>
-            <p v-if="!units.length || !categories.length" class="text-sm">
-                Unit dan kategori aktif diperlukan sebelum pekerja boleh
-                ditambah.
-            </p>
-            <form
-                class="grid gap-4 rounded-lg border p-4 sm:grid-cols-2"
-                @submit.prevent="submit"
-            >
-                <label class="grid gap-1 text-sm"
-                    >Nombor pekerja<input
-                        v-model="form.employee_no"
-                        required
-                        maxlength="64"
-                        class="min-h-10 rounded-md border bg-background px-3"
-                    /><span class="text-destructive">{{
-                        form.errors.employee_no
-                    }}</span></label
-                >
-                <label class="grid gap-1 text-sm"
-                    >Nama penuh<input
-                        v-model="form.display_name"
-                        required
-                        maxlength="255"
-                        class="min-h-10 rounded-md border bg-background px-3"
-                    /><span class="text-destructive">{{
-                        form.errors.display_name
-                    }}</span></label
-                >
-                <label class="grid gap-1 text-sm"
-                    >Tarikh mula perkhidmatan<input
-                        v-model="form.service_start"
-                        required
-                        type="date"
-                        class="min-h-10 rounded-md border bg-background px-3"
-                    /><span class="text-destructive">{{
-                        form.errors.service_start
-                    }}</span></label
-                >
-                <label class="grid gap-1 text-sm"
-                    >Tarikh pengesahan (pilihan)<input
-                        v-model="form.confirmation_date"
-                        type="date"
-                        class="min-h-10 rounded-md border bg-background px-3"
-                    /><span class="text-destructive">{{
-                        form.errors.confirmation_date
-                    }}</span></label
-                >
-                <label class="grid gap-1 text-sm"
-                    >Tarikh tamat perkhidmatan (pilihan)<input
-                        v-model="form.service_end"
-                        type="date"
-                        class="min-h-10 rounded-md border bg-background px-3"
-                    /><span class="text-destructive">{{
-                        form.errors.service_end
-                    }}</span></label
-                >
-                <label class="grid gap-1 text-sm"
-                    >Tarikh mula penempatan<input
-                        v-model="form.effective_from"
-                        required
-                        type="date"
-                        class="min-h-10 rounded-md border bg-background px-3"
-                    /><span class="text-destructive">{{
-                        form.errors.effective_from
-                    }}</span></label
-                >
-                <label class="grid gap-1 text-sm"
-                    >Unit<select
-                        v-model="form.unit_id"
-                        required
-                        class="min-h-10 rounded-md border bg-background px-3"
-                    >
-                        <option value="">Pilih unit</option>
-                        <option
-                            v-for="unit in units"
-                            :key="unit.id"
-                            :value="unit.id"
-                        >
-                            {{ unit.code }} — {{ unit.name }}
-                        </option></select
-                    ><span class="text-destructive">{{
-                        form.errors.unit_id
-                    }}</span></label
-                >
-                <label class="grid gap-1 text-sm"
-                    >Kategori<select
-                        v-model="form.category_id"
-                        required
-                        class="min-h-10 rounded-md border bg-background px-3"
-                    >
-                        <option value="">Pilih kategori</option>
-                        <option
-                            v-for="category in categories"
-                            :key="category.id"
-                            :value="category.id"
-                        >
-                            {{ category.code }} — {{ category.name }}
-                        </option></select
-                    ><span class="text-destructive">{{
-                        form.errors.category_id
-                    }}</span></label
-                >
-                <button
-                    type="submit"
-                    :disabled="
-                        form.processing || !units.length || !categories.length
-                    "
-                    class="min-h-10 rounded-md bg-primary px-4 text-primary-foreground disabled:opacity-50"
-                >
-                    Tambah pekerja
-                </button>
-            </form>
-        </section>
-        <section class="space-y-4" aria-labelledby="employees-list">
-            <h2 id="employees-list" class="text-xl font-semibold">
-                Senarai pekerja
-            </h2>
-            <form
-                class="flex flex-wrap items-end gap-3"
-                role="search"
-                @submit.prevent="searchEmployees"
-            >
-                <label class="grid flex-1 gap-1 text-sm"
-                    >Cari nama atau nombor pekerja<input
-                        v-model="search"
-                        type="search"
-                        maxlength="100"
-                        class="min-h-10 rounded-md border bg-background px-3"
-                /></label>
-                <button
-                    type="submit"
-                    class="min-h-10 rounded-md border px-4 text-sm"
-                >
-                    Cari
-                </button>
-            </form>
-            <p v-if="!employees.length" class="text-sm text-muted-foreground">
-                Tiada rekod.
-            </p>
-            <ul class="divide-y rounded-lg border">
-                <li
-                    v-for="employee in employees"
-                    :key="employee.id"
-                    class="p-4"
-                >
-                    <p class="font-medium">{{ employee.display_name }}</p>
-                    <p class="text-sm text-muted-foreground">
-                        {{ employee.employee_no }} · Mula
-                        {{ employee.service_start }}
-                    </p>
-                    <ul
-                        class="mt-3 space-y-1 text-sm"
-                        aria-label="Sejarah penempatan"
-                    >
-                        <li
-                            v-for="assignment in assignments.filter(
-                                (item) => item.employee_id === employee.id,
-                            )"
-                            :key="assignment.effective_from"
-                        >
-                            {{ assignment.unit_name }} ·
-                            {{ assignment.category_name }} ·
-                            {{ assignment.effective_from }} —
-                            {{ assignment.effective_to ?? 'terbuka' }}
-                        </li>
-                    </ul>
-                    <AccountLinkForm
-                        v-if="canLink"
-                        :employee-id="employee.id"
-                        :linked-user-id="employee.user_id"
-                        :accounts="accounts"
-                    />
-                    <EmployeeEditForm v-if="canCreate" :employee="employee" />
-                    <AssignmentForm
-                        v-if="canAssign"
-                        :employee-id="employee.id"
-                        :units="units"
-                        :categories="categories"
-                    />
-                </li>
-            </ul>
+
+        <form class="grid gap-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end" role="search" @submit.prevent="visitPage(1, true)">
+            <label class="space-y-1 text-sm font-medium">
+                Carian
+                <input v-model="search" :class="inputClass" type="search" maxlength="100" placeholder="Nama atau nombor pekerja" />
+            </label>
+            <button type="submit" :class="primaryClass" :disabled="loading">Cari</button>
+            <button v-if="filters.search" type="button" :class="buttonClass" :disabled="loading" @click="resetSearch">Reset</button>
+        </form>
+
+        <section class="overflow-hidden rounded-xl border border-border bg-card shadow-sm" :aria-busy="loading" aria-labelledby="employee-list-heading">
+            <header class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+                <div>
+                    <h2 id="employee-list-heading" class="font-semibold">Senarai pekerja</h2>
+                    <p class="text-sm text-muted-foreground" aria-live="polite">{{ employees.total }} rekod ditemui</p>
+                </div>
+                <span v-if="loading" class="text-xs text-muted-foreground">Memuatkan…</span>
+            </header>
+
+            <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Jadual direktori pekerja">
+                <table class="w-full min-w-[54rem] text-left text-sm">
+                    <thead class="bg-table-header text-xs text-table-header-foreground">
+                        <tr>
+                            <th scope="col" class="px-4 py-2.5 font-semibold">Pekerja</th>
+                            <th scope="col" class="px-4 py-2.5 font-semibold">Penempatan semasa</th>
+                            <th scope="col" class="px-4 py-2.5 font-semibold whitespace-nowrap">Mula perkhidmatan</th>
+                            <th scope="col" class="px-4 py-2.5 font-semibold">Status</th>
+                            <th v-if="canLink" scope="col" class="px-4 py-2.5 font-semibold">Akaun</th>
+                            <th scope="col" class="px-4 py-2.5 text-right font-semibold">Tindakan</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="employee in employees.data" :key="employee.id" class="border-t border-border transition-colors hover:bg-muted/20">
+                            <td class="px-4 py-2.5 align-middle">
+                                <p class="font-medium leading-5">{{ employee.display_name }}</p>
+                                <p class="font-mono text-xs leading-4 text-muted-foreground">{{ employee.employee_no }}</p>
+                            </td>
+                            <td class="px-4 py-2.5 align-middle">
+                                <template v-if="assignmentFor(employee.id)">
+                                    <p class="font-medium">{{ assignmentFor(employee.id)?.unit_name }}</p>
+                                    <p class="text-xs text-muted-foreground">{{ assignmentFor(employee.id)?.category_name }}</p>
+                                </template>
+                                <span v-else class="text-xs text-muted-foreground">Tiada penempatan semasa</span>
+                            </td>
+                            <td class="px-4 py-2.5 align-middle whitespace-nowrap">{{ formatDate(employee.service_start) }}</td>
+                            <td class="px-4 py-2.5 align-middle">
+                                <span :class="['inline-flex rounded-full px-2.5 py-1 text-xs font-semibold', serviceStatus(employee).class]">{{ serviceStatus(employee).label }}</span>
+                            </td>
+                            <td v-if="canLink" class="px-4 py-2.5 align-middle">
+                                <span v-if="employee.user_id" class="text-xs font-medium text-emerald-700 dark:text-emerald-300">Dipaut</span>
+                                <span v-else class="text-xs text-muted-foreground">Belum dipaut</span>
+                            </td>
+                            <td class="px-4 py-2.5 text-right align-middle">
+                                <Link :href="'/employees/' + employee.id" class="inline-flex min-h-8 items-center justify-center rounded-md border border-input px-3 text-xs font-semibold hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">Urus</Link>
+                            </td>
+                        </tr>
+                        <tr v-if="!employees.data.length">
+                            <td :colspan="canLink ? 6 : 5" class="px-4 py-10 text-center text-sm text-muted-foreground">
+                                {{ filters.search ? 'Tiada padanan. Cuba ubah carian.' : 'Belum ada rekod pekerja.' }}
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <CompactTablePagination :total="employees.total" :page="employees.current_page" :page-size="employees.per_page" :busy="loading" label="Halaman direktori pekerja" @change="visitPage($event)" />
         </section>
     </main>
 </template>

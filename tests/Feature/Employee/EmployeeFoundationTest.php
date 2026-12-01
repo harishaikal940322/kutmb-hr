@@ -28,7 +28,10 @@ class EmployeeFoundationTest extends TestCase
         $actor->givePermissionTo('hr.employees.view');
         $this->get('/employees')->assertOk()->assertInertia(fn (Assert $page) => $page->component('employees/Index')->where('canCreate', false));
         $this->post('/employees', $payload)->assertForbidden();
+        $this->get('/employees/create')->assertForbidden();
         $actor->givePermissionTo('hr.employees.manage');
+        $this->get('/employees/create')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('employees/Create')->has('units', 1)->has('categories', 1));
         $this->post('/employees', [...$payload, 'unit_id' => $inactiveUnit])->assertSessionHasErrors('unit_id');
         $this->assertDatabaseMissing('employees', ['employee_no' => 'e'.$suffix]);
         $this->post('/employees', [...$payload, 'effective_from' => '2025-12-31'])->assertSessionHasErrors('effective_from');
@@ -37,6 +40,8 @@ class EmployeeFoundationTest extends TestCase
         $this->post('/employees', [...$payload, 'service_end' => '2026-12-31'])->assertRedirect();
         $employee = DB::table('employees')->where('employee_no', 'e'.$suffix)->sole();
         $this->assertNull($employee->user_id);
+        $this->get('/employees/'.$employee->id)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('employees/Show')->where('employee.id', $employee->id)->has('assignments.data', 1));
         $this->assertDatabaseHas('employee_assignments', ['employee_id' => $employee->id, 'unit_id' => $unit, 'category_id' => $category, 'effective_from' => '2026-01-02']);
         $this->assertDatabaseHas('audit_events', ['actor_id' => $actor->id, 'action_code' => 'hr.employee.created', 'target_ref' => 'employee:'.$employee->id]);
         $this->post('/employees', $payload)->assertSessionHasErrors('employee_no');

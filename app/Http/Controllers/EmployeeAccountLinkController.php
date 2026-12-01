@@ -55,6 +55,6 @@ class EmployeeAccountLinkController extends Controller
             throw ValidationException::withMessages(['user_id' => 'Akaun sudah dipaut kepada pekerja lain.']);
         }
 
-        return to_route('employees.index')->with('success', 'Pautan akaun dikemas kini.');
+        return to_route('employees.show', $employeeId)->with('success', 'Pautan akaun dikemas kini.');
     }
 }

@@ -1247,3 +1247,18 @@ Correction after Owner clarified the screenshot URL is exactly `/leave/annual`. 
 
 - Preserved the staff-specific `Profil & kelayakan` heading, Annual Leave sub-navigation, search/year filters, compact employee listing, pagination and entitlement confirmation/credit actions. The static notice was presentation only; the real local-development route safeguards, production blocking middleware, authorization, controller behavior, data restrictions and all business logic remain unchanged.
 - No route, controller, permission, backend, database, schema, or business-rule changes. Exact-block removal and source preservation checks passed. Local `npm run build` and Chromium review pending Owner pull. Verify `/leave/annual` displays the staff page without the masthead/banner and that `/leave/annual?view=workflow` continues to display its own page content. No database operations or manually initiated tests/CI.
+
+
+# MOD-004 Employee Directory UI/UX refinement, 1 December 2026
+
+Refined the employee directory at /employees and separated employee creation and record management into focused pages.
+
+- /employees now uses a compact semantic table with server-side pagination (15 rows per page), retained name/employee-number search, result count, responsive horizontal scrolling, and the shared CompactTablePagination component. Table columns show employee identity, current effective assignment, service start, service status, and (only for actors with hr.accounts.link) account-link status.
+- Current assignment data is restricted to the employees on the current page and to an effective assignment for the application-local date. The employee query no longer loads the full directory or all assignment history for every result.
+- /employees/create is a separate three-step wizard (employee identity, service dates, initial assignment). It reuses the existing POST /employees transactional creation, validation, active-reference checks and audit event. The initial employee and required assignment continue to be created atomically.
+- /employees/{employeeId} is the focused employee record page. It shows minimum employee/service information and assignment history in a compact table with server-side pagination (10 per page). Existing profile edit, account link and new-assignment forms are available there, each gated by its existing permission. Update/assignment/account-link success redirects return to the employee record page.
+- Added/updated focused feature assertions for create/show route permission and rendering plus 15-row server pagination. No tests, CI, migrations or database operations were run. Local build and Chromium walkthrough remain pending Owner pull.
+
+Files: resources/js/pages/employees/Index.vue, new Create.vue and Show.vue, app/Http/Controllers/EmployeeFoundationController.php, app/Http/Controllers/EmployeeAssignmentController.php, app/Http/Controllers/EmployeeAccountLinkController.php, routes/web.php, tests/Feature/Employee/EmployeeSearchTest.php, and tests/Feature/Employee/EmployeeFoundationTest.php.
+
+No schema, migration, HR policy, employee validation rule, transaction, audit meaning, permission grant or business workflow was changed. Existing local-development/production fail-closed safeguards remain on the employee route group. Verify locally: directory search, page 1/page 2, empty results, create wizard step navigation and server validation returning to the relevant step, detail view, edit, account link/unlink and assignment history/actions with the relevant synthetic permissions.

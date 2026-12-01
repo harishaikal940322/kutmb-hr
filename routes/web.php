@@ -157,6 +157,8 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:hr.
 Route::middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:hr.employees.view'])
     ->prefix('employees')->name('employees.')->group(function (): void {
         Route::get('/', [EmployeeFoundationController::class, 'index'])->name('index');
+        Route::get('/create', [EmployeeFoundationController::class, 'create'])->middleware('permission:hr.employees.manage')->name('create');
+        Route::get('/{employeeId}', [EmployeeFoundationController::class, 'show'])->whereNumber('employeeId')->name('show');
         Route::post('/', [EmployeeFoundationController::class, 'store'])->middleware('permission:hr.employees.manage')->name('store');
         Route::patch('/{employeeId}', [EmployeeFoundationController::class, 'update'])->whereNumber('employeeId')->middleware('permission:hr.employees.manage')->name('update');
         Route::put('/{employeeId}/account', [EmployeeAccountLinkController::class, 'update'])->whereNumber('employeeId')->middleware('permission:hr.accounts.link')->name('account.update');

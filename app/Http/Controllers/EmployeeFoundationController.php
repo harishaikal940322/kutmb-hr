@@ -18,25 +18,93 @@ class EmployeeFoundationController extends Controller
     {
         $filters = $request->validate(['search' => ['nullable', 'string', 'max:100']]);
         $search = trim($filters['search'] ?? '');
+        $today = now()->toDateString();
+        $canLink = $request->user()->can('hr.accounts.link');
+        $columns = ['id', 'employee_no', 'display_name', 'service_start', 'confirmation_date', 'service_end'];
+        if ($canLink) {
+            $columns[] = 'user_id';
+        }
+
         $employees = DB::table('employees')
             ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
                 ->where('employee_no', 'like', '%'.$search.'%')
                 ->orWhere('display_name', 'like', '%'.$search.'%')))
-            ->orderBy('display_name')->get([
-                'id', 'employee_no', 'display_name', 'service_start', 'confirmation_date', 'service_end',
-                ...($request->user()->can('hr.accounts.link') ? ['user_id'] : []),
-            ]);
+            ->orderBy('display_name')
+            ->orderBy('id')
+            ->paginate(15, $columns)
+            ->withQueryString();
+
+        $assignments = DB::table('employee_assignments')
+            ->join('organization_units', 'organization_units.id', '=', 'employee_assignments.unit_id')
+            ->join('employment_categories', 'employment_categories.id', '=', 'employee_assignments.category_id')
+            ->whereIn('employee_assignments.employee_id', $employees->getCollection()->pluck('id'))
+            ->whereDate('employee_assignments.effective_from', '<=', $today)
+            ->where(fn ($query) => $query->whereNull('employee_assignments.effective_to')->orWhereDate('employee_assignments.effective_to', '>=', $today))
+            ->orderByDesc('employee_assignments.effective_from')
+            ->get([
+                'employee_assignments.employee_id',
+                'employee_assignments.effective_from',
+                'employee_assignments.effective_to',
+                'organization_units.name as unit_name',
+                'employment_categories.name as category_name',
+            ])
+            ->unique('employee_id')
+            ->values();
 
         return Inertia::render('employees/Index', [
             'employees' => $employees,
             'filters' => ['search' => $search],
+            'assignments' => $assignments,
+            'today' => $today,
+            'canLink' => $canLink,
+            'canCreate' => $request->user()->can('hr.employees.manage'),
+        ]);
+    }
+
+    public function create(): Response
+    {
+        return Inertia::render('employees/Create', [
             'units' => DB::table('organization_units')->where('active', true)->orderBy('name')->get(['id', 'code', 'name']),
             'categories' => DB::table('employment_categories')->where('active', true)->orderBy('name')->get(['id', 'code', 'name']),
-            'assignments' => DB::table('employee_assignments')->join('organization_units', 'organization_units.id', '=', 'employee_assignments.unit_id')->join('employment_categories', 'employment_categories.id', '=', 'employee_assignments.category_id')->whereIn('employee_assignments.employee_id', $employees->pluck('id'))->orderBy('effective_from')->get(['employee_assignments.employee_id', 'employee_assignments.effective_from', 'employee_assignments.effective_to', 'organization_units.name as unit_name', 'employment_categories.name as category_name']),
-            'canLink' => $request->user()->can('hr.accounts.link'),
-            'accounts' => $request->user()->can('hr.accounts.link') ? DB::table('users')->where('status', 'ACTIVE')->whereNotNull('username')->where('id', '!=', $request->user()->getKey())->orderBy('username')->get(['id', 'username']) : [],
-            'canAssign' => $request->user()->can('hr.assignments.manage'),
-            'canCreate' => $request->user()->can('hr.employees.manage'),
+        ]);
+    }
+
+    public function show(Request $request, int $employeeId): Response
+    {
+        $canLink = $request->user()->can('hr.accounts.link');
+        $columns = ['id', 'employee_no', 'display_name', 'service_start', 'confirmation_date', 'service_end'];
+        if ($canLink) {
+            $columns[] = 'user_id';
+        }
+
+        $employee = DB::table('employees')->where('id', $employeeId)->first($columns);
+        abort_if($employee === null, 404);
+
+        $canAssign = $request->user()->can('hr.assignments.manage');
+
+        return Inertia::render('employees/Show', [
+            'employee' => $employee,
+            'today' => now()->toDateString(),
+            'assignments' => DB::table('employee_assignments')
+                ->join('organization_units', 'organization_units.id', '=', 'employee_assignments.unit_id')
+                ->join('employment_categories', 'employment_categories.id', '=', 'employee_assignments.category_id')
+                ->where('employee_assignments.employee_id', $employeeId)
+                ->orderByDesc('employee_assignments.effective_from')
+                ->orderByDesc('employee_assignments.id')
+                ->paginate(10, [
+                    'employee_assignments.id',
+                    'employee_assignments.effective_from',
+                    'employee_assignments.effective_to',
+                    'organization_units.name as unit_name',
+                    'employment_categories.name as category_name',
+                ], 'assignment_page')
+                ->withQueryString(),
+            'canEdit' => $request->user()->can('hr.employees.manage'),
+            'canAssign' => $canAssign,
+            'canLink' => $canLink,
+            'units' => $canAssign ? DB::table('organization_units')->where('active', true)->orderBy('name')->get(['id', 'code', 'name']) : [],
+            'categories' => $canAssign ? DB::table('employment_categories')->where('active', true)->orderBy('name')->get(['id', 'code', 'name']) : [],
+            'accounts' => $canLink ? DB::table('users')->where('status', 'ACTIVE')->whereNotNull('username')->where('id', '!=', $request->user()->getKey())->orderBy('username')->get(['id', 'username']) : [],
         ]);
     }
 
@@ -141,6 +209,6 @@ class EmployeeFoundationController extends Controller
             throw ValidationException::withMessages(['employee_no' => 'Nombor pekerja ini telah digunakan.']);
         }
 
-        return to_route('employees.index')->with('success', 'Rekod pekerja dikemas kini.');
+        return to_route('employees.show', $employeeId)->with('success', 'Rekod pekerja dikemas kini.');
     }
 }

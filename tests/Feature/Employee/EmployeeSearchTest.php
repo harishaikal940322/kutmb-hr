@@ -30,10 +30,24 @@ class EmployeeSearchTest extends TestCase
         $actor->givePermissionTo('hr.employees.view');
         $this->get('/employees?search=match'.$suffix)->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('filters.search', 'match'.$suffix)
-            ->has('employees', 1)->where('employees.0.id', $match)
+            ->where('employees.total', 1)->where('employees.per_page', 15)
+            ->has('employees.data', 1)->where('employees.data.0.id', $match)
             ->has('assignments', 1)->where('assignments.0.employee_id', $match));
         $this->get('/employees?search='.urlencode('Synthetic Other'))->assertOk()->assertInertia(fn (Assert $page) => $page
-            ->has('employees', 1)->where('employees.0.id', $other));
+            ->where('employees.total', 1)->has('employees.data', 1)->where('employees.data.0.id', $other));
+
+        for ($index = 0; $index < 16; $index++) {
+            DB::table('employees')->insert([
+                'employee_no' => 'page'.$suffix.'-'.$index,
+                'display_name' => 'Paged employee '.$index,
+                'service_start' => '2026-01-01',
+            ]);
+        }
+        $this->get('/employees?search=page'.$suffix)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('employees.total', 16)->where('employees.per_page', 15)
+            ->where('employees.current_page', 1)->has('employees.data', 15));
+        $this->get('/employees?search=page'.$suffix.'&page=2')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('employees.total', 16)->where('employees.current_page', 2)->has('employees.data', 1));
         $this->get('/employees?search='.str_repeat('x', 101))->assertSessionHasErrors('search');
         $this->assertGreaterThan(0, DB::transactionLevel());
     }

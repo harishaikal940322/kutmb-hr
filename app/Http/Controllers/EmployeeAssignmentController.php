@@ -61,6 +61,6 @@ class EmployeeAssignmentController extends Controller
             ]);
         }, 3);
 
-        return to_route('employees.index')->with('success', 'Penempatan direkodkan.');
+        return to_route('employees.show', $employeeId)->with('success', 'Penempatan direkodkan.');
     }
 }
