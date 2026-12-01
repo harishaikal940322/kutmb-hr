@@ -91,7 +91,7 @@
     }
 }
 
-/* KUTMB HR — Modern Corporate Navy v1.0 */
+/* KUTMB HR — Modern Corporate Navy v1.1 */
 :root {
     --background: #F1F5F9;
     --foreground: #1E293B;
@@ -99,20 +99,20 @@
     --card-foreground: #1E293B;
     --popover: #FFFFFF;
     --popover-foreground: #1E293B;
-    --primary: #2563EB;
+    --primary: #1D4ED8;
     --primary-foreground: #FFFFFF;
-    --secondary: #E8F0FE;
+    --secondary: #DCE7F7;
     --secondary-foreground: #142D4E;
     --muted: #E7EDF5;
     --muted-foreground: #475569;
-    --accent: #E8F0FE;
+    --accent: #DCE7F7;
     --accent-foreground: #173D80;
     --destructive: #B91C1C;
     --destructive-foreground: #FFFFFF;
     --border: #D3DEEB;
     --input: #94A3B8;
-    --ring: #2563EB;
-    --chart-1: #2563EB;
+    --ring: #1D4ED8;
+    --chart-1: #1D4ED8;
     --chart-2: #047857;
     --chart-3: #D97706;
     --chart-4: #7C3AED;
@@ -120,14 +120,14 @@
     --radius: 0.5rem;
     --sidebar-background: #142D4E;
     --sidebar-foreground: #E5EDF8;
-    --sidebar-primary: #2563EB;
+    --sidebar-primary: #1D4ED8;
     --sidebar-primary-foreground: #FFFFFF;
     --sidebar-accent: #25466E;
     --sidebar-accent-foreground: #FFFFFF;
     --sidebar-border: #35567B;
     --sidebar-ring: #93C5FD;
     --sidebar: #142D4E;
-    --table-header: #E8F0FE;
+    --table-header: #DCE7F7;
     --table-header-foreground: #334E72;
 }
 

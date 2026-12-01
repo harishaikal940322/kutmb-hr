@@ -22,8 +22,9 @@
 - Apply to new UI and incremental refinements. Existing non-administration modules are not silently rewritten by this slice. Use server pagination where available; for existing bounded catalogs client pagination is acceptable and must preserve form selections/drafts across pages.
 - Owner authorizes direct GitHub main commits for System Administration UI/UX refinements with local build and browser review by Owner after pulling; remote source review is not runtime verification.
 
-## Owner directive — Modern Corporate Navy v1.0 (1 December 2026)
+## Owner directive — Modern Corporate Navy v1.1 (1 December 2026)
 
+- Owner approved a toned-down light-mode blue: primary, ring, active sidebar and first chart series #1D4ED8; secondary, accent and table header #DCE7F7. Dark mode remains unchanged from v1.0.
 - Global visual baseline: light mode default, dark mode supported; deep navy main sidebar, blue primary actions, slate workspace, neutral card surfaces, soft-blue table headers. Dark mode uses navy/slate surfaces and lighter blue primary with appropriate foreground.
 - Use existing semantic Tailwind/CSS tokens in resources/css/app.css; do not hardcode black/white or duplicate brand colors in Vue components. Use sidebar-specific foreground/active tokens in the main sidebar. Preserve semantic status colors, focus indicators, contrast, existing layout and functionality.
 - Corporate palette is an approved design choice for KUTMB HR, not a verified official institutional brand standard. Review both appearances and responsive navigation before visual acceptance.

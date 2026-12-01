@@ -1,3 +1,10 @@
+# Global UI — Modern Corporate Navy v1.1, 1 December 2026
+
+Owner requested a less bright blue in light mode and confirmed dark mode is satisfactory. Light-mode primary, ring, sidebar active and first chart-series tokens changed from #2563EB to #1D4ED8; secondary, accent and table-header colors changed from #E8F0FE to #DCE7F7. Main navy sidebar, neutral workspace, status colors, layout and appearance behavior unchanged. Dark-mode CSS block verified byte-for-byte unchanged.
+
+- Source checks: all seven affected solid text/background contrast pairs meet 4.5:1 (minimum 6.12:1). Not a full rendered accessibility test.
+- Local asset build and Chromium visual review pending Owner pull. CSS and documentation only; no database, business logic or dependency changes.
+
 # Global UI — Modern Corporate Navy v1.0, 1 December 2026
 
 Owner approved implementation of the global corporate theme. Existing module layout, compact tables, form separation and default light appearance retained.
