@@ -60,7 +60,7 @@ const { page, total, visible, pageSize, setPage } = useCompactPagination(() => p
                 </div>
                 <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Available permissions table">
     <table class="w-full min-w-[36rem] text-left text-sm">
-        <thead class="bg-muted/40 text-xs text-muted-foreground"><tr><th scope="col" class="px-3 py-2 font-semibold text-left">Permission / key</th><th scope="col" class="px-3 py-2 font-semibold text-left">Group</th><th scope="col" class="px-3 py-2 font-semibold text-left">Type</th></tr></thead>
+        <thead class="bg-table-header text-xs text-table-header-foreground"><tr><th scope="col" class="px-3 py-2 font-semibold text-left">Permission / key</th><th scope="col" class="px-3 py-2 font-semibold text-left">Group</th><th scope="col" class="px-3 py-2 font-semibold text-left">Type</th></tr></thead>
         <tbody><tr v-for="permission in visible" :key="permission.code" class="border-t border-border hover:bg-muted/20"><td class="px-3 py-2 align-middle"><p class="font-medium">{{ permission.label }}</p><p class="break-all font-mono text-xs text-muted-foreground">{{ permission.code }}</p><p class="max-w-xl text-xs leading-5 text-muted-foreground">{{ permission.description }}</p></td><td class="px-3 py-2 align-middle">{{ permission.group }}</td><td class="px-3 py-2 align-middle"><span class="rounded bg-muted px-1.5 py-0.5 text-xs whitespace-nowrap">{{ permission.systemOnly ? 'System only' : 'Assignable' }}</span></td></tr><tr v-if="!permissions.length"><td colspan="3" class="px-3 py-8 text-center text-sm text-muted-foreground">No permissions registered.</td></tr></tbody>
     </table>
 </div>

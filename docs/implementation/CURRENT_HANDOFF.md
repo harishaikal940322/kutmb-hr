@@ -1,3 +1,12 @@
+# Global UI — Modern Corporate Navy v1.0, 1 December 2026
+
+Owner approved implementation of the global corporate theme. Existing module layout, compact tables, form separation and default light appearance retained.
+
+- Centralized light/dark semantic colors in resources/css/app.css, with navy sidebar (#142D4E light, #0B1423 dark), primary blue (#2563EB light, #79A9FF dark), slate workspace (#F1F5F9 light, #101722 dark), card and table-header tokens. Updated sidebar active styles, logo/avatar foreground, content header and initial HTML background. Applied explicit table-header tokens to the four administration tables; default semantic thead styling covers tables without utility overrides.
+- Existing appearance persistence/toggle unchanged. No business logic, backend routes, DB, permissions, dependencies or layout changes. Existing explicitly colored status elements and legacy public Welcome illustration not redesigned.
+- Source checks: validated 28 solid foreground/background contrast pairs against 4.5:1 minimum (lowest 4.72:1); this is not full rendered accessibility verification. Local build and Chromium visual review pending Owner pull, including login, dashboard, administration, leave, collapsed/mobile sidebar, popovers and both themes. No database operations or manually initiated tests/CI.
+- Updated AGENTS.md with global design baseline.
+
 # System Administration — dedicated Create Role page, 1 December 2026
 
 Owner accepted the compact paginated listing refinement and delegated the Create Role presentation decision. Chosen dedicated page rather than modal because the permission matrix needs substantial responsive workspace.
