@@ -1,3 +1,10 @@
+# Unified personal profile workspace, 1 December 2026
+
+Owner requested combining Profil Pekerja Saya and Profil Saya in the interface. Implemented shared ProfileWorkspace with two route-backed tabs (Akaun & Akses and Maklumat Pekerja), one main sidebar entry, consistent title, styling and active state. Account uses existing /profile; employee tab uses existing /employee-profile and remains governed by the existing employees.self menu visibility. A direct authorized employee route keeps the current tab visible. Menu administration entry is retained for tab visibility and compatibility; no mapping or policy change.
+
+- Employee record, assignment selection, account identity, PATCH /profile, HR permission, local/testing gate and existing no-linked-record 404 remain unchanged. No employee data is added to System Core or its account response; no schema, controller or route changes. Employee details are scalar read-only fields rather than a record listing. Existing account role table and pagination retained.
+- Source structure checks only; local build and Chromium review pending. Verify account-only user, linked employee, no-record case (existing 404), both appearances, navigation and existing profile update. No database operations or manually initiated test/CI run.
+
 # System Core — My Profile UI refinement, 1 December 2026
 
 Owner requested visual refinement of /profile after accepting Modern Corporate Navy v1.1. MyProfile.vue now uses a compact navy account summary with initials, status and role count; responsive account details/form; and a read-only compact role table with shared pagination (10 per page). Labels are consistently Malay. Email remains conditional, username read-only. No employee/person details, photo upload, password or security features were added. Existing PATCH /profile form payload, endpoint, validation/error binding, success feedback, controller, authorization and audit unchanged.

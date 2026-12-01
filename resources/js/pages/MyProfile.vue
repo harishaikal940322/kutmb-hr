@@ -2,6 +2,7 @@
 import { Head, useForm } from '@inertiajs/vue3';
 import { AtSign, Mail, ShieldCheck, UserRound, LockKeyhole, Save, CircleCheck } from '@lucide/vue';
 import CompactTablePagination from '@/components/CompactTablePagination.vue';
+import ProfileWorkspace from '@/components/ProfileWorkspace.vue';
 import { useCompactPagination } from '@/composables/useCompactPagination';
 import { getInitials } from '@/composables/useInitials';
 import { dashboard } from '@/routes';
@@ -45,12 +46,7 @@ function updateDisplayName() {
 
 <template>
     <Head title="Profil Saya" />
-    <main aria-labelledby="profile-heading" class="mx-auto w-full min-w-0 max-w-6xl space-y-5 px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
-        <header class="space-y-1.5">
-            <p class="text-xs font-semibold tracking-[0.14em] text-primary uppercase">Ruang kerja · Akaun peribadi</p>
-            <h1 id="profile-heading" class="text-2xl font-semibold tracking-tight sm:text-3xl">Profil Saya</h1>
-            <p class="text-sm leading-6 text-muted-foreground">Semak maklumat identiti, status akaun dan peranan anda dalam sistem.</p>
-        </header>
+    <ProfileWorkspace active="account">
 
         <section aria-label="Ringkasan akaun" class="relative isolate overflow-hidden rounded-xl border border-sidebar-border bg-sidebar text-sidebar-foreground shadow-sm">
             <div class="pointer-events-none absolute -top-20 -right-16 size-64 rounded-full border border-sidebar-foreground/10 bg-sidebar-foreground/[0.035]" aria-hidden="true"></div>
@@ -148,5 +144,5 @@ function updateDisplayName() {
                 </div>
             </section>
         </div>
-    </main>
+    </ProfileWorkspace>
 </template>
