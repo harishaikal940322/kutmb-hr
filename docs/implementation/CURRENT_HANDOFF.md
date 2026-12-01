@@ -1,3 +1,9 @@
+# System Core — My Profile UI refinement, 1 December 2026
+
+Owner requested visual refinement of /profile after accepting Modern Corporate Navy v1.1. MyProfile.vue now uses a compact navy account summary with initials, status and role count; responsive account details/form; and a read-only compact role table with shared pagination (10 per page). Labels are consistently Malay. Email remains conditional, username read-only. No employee/person details, photo upload, password or security features were added. Existing PATCH /profile form payload, endpoint, validation/error binding, success feedback, controller, authorization and audit unchanged.
+
+- Source review only: checked props, form submission and pagination binding; local build and Chromium review pending Owner pull. Review both modes, narrow screens, empty/multiple roles, name update and validation feedback. No database operations, migrations or manually initiated CI/test run.
+
 # Global UI — Modern Corporate Navy v1.1, 1 December 2026
 
 Owner requested a less bright blue in light mode and confirmed dark mode is satisfactory. Light-mode primary, ring, sidebar active and first chart-series tokens changed from #2563EB to #1D4ED8; secondary, accent and table-header colors changed from #E8F0FE to #DCE7F7. Main navy sidebar, neutral workspace, status colors, layout and appearance behavior unchanged. Dark-mode CSS block verified byte-for-byte unchanged.
