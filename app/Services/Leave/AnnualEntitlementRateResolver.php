@@ -4,28 +4,20 @@ namespace App\Services\Leave;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use DomainException;
+use Illuminate\Support\Facades\DB;
 
-/** CT-DEC-005: synthetic category mapping and read-only seniority rate snapshot. */
+/** CT-DEC-005: effective dated, explicitly confirmed category rules; read-only suggestion. */
 class AnnualEntitlementRateResolver
 {
-    /**
-     * Only the explicitly documented strict >2 and >5 bands are resolved.
-     * A snapshot is not an annual award, an anniversary top-up or a posting.
-     *
-     * @return array{status:string,as_of:string,completed_years:?int,annual_half_day_units:?int,probation_half_day_units:?int,band:?string,message:string}
-     */
     public function resolve(string $serviceStart, ?string $confirmationDate, ?string $serviceEnd, ?string $categoryCode, string $asOf): array
     {
         $result = [
-            'status' => 'REVIEW',
-            'as_of' => $asOf,
-            'completed_years' => null,
-            'annual_half_day_units' => null,
-            'probation_half_day_units' => null,
-            'band' => null,
-            'message' => '',
+            'status' => 'REVIEW', 'as_of' => $asOf, 'completed_years' => null,
+            'annual_half_day_units' => null, 'probation_half_day_units' => null,
+            'band' => null, 'policy_version_id' => null, 'rule_id' => null,
+            'policy_label' => null, 'message' => '',
         ];
-
         if ($serviceStart > $asOf || ($serviceEnd !== null && $serviceEnd < $asOf)) {
             return [...$result, 'status' => 'NOT_IN_SERVICE', 'message' => 'Tiada perkhidmatan aktif pada tarikh rujukan.'];
         }
@@ -34,32 +26,51 @@ class AnnualEntitlementRateResolver
         $start = new DateTimeImmutable($serviceStart, $zone);
         $date = new DateTimeImmutable($asOf, $zone);
         $result['completed_years'] = $start->diff($date)->y;
-
-        if (! in_array($categoryCode, ['DEV-PENGURUS', 'DEV-PEKERJA'], true)) {
-            return [...$result, 'message' => 'Pemetaan kategori pekerja belum disahkan; kadar automatik tidak ditetapkan.'];
-        }
         if ($confirmationDate === null || $confirmationDate > $asOf) {
             return [...$result, 'status' => 'PROBATION', 'probation_half_day_units' => 12,
-                'message' => 'Belum disahkan jawatan menurut rekod. Kredit probation 6 hari ialah transaksi berasingan, belum dipos secara automatik.'];
+                'message' => 'Kredit probation 6 hari ialah transaksi berasingan; bukan kadar tahunan.'];
+        }
+        if ($categoryCode === null) {
+            return [...$result, 'message' => 'Penempatan kategori pada tarikh rujukan belum lengkap.'];
+        }
+        if (! app()->environment(['local', 'testing'])) {
+            return [...$result, 'message' => 'Pengiraan kelayakan belum tersedia dalam persekitaran ini.'];
         }
 
-        $two = $start->modify('+2 years')->format('Y-m-d');
-        $five = $start->modify('+5 years')->format('Y-m-d');
-        // Leap-day anniversaries have no approved non-leap-year boundary.
-        if ($start->format('m-d') === '02-29'
-            && (in_array($asOf, [$two, $five, substr($two, 0, 4).'-02-28', substr($five, 0, 4).'-02-28'], true))) {
-            return [...$result, 'message' => 'Sempadan ulang tahun 29 Februari memerlukan keputusan HR.'];
+        $versions = DB::table('leave_policy_versions')->whereNotNull('entitlement_confirmed_at')
+            ->whereNotNull('entitlement_confirmed_by')->whereNull('cancelled_at')->whereNull('cancelled_by')
+            ->where('effective_from', '<=', $asOf)
+            ->where(fn ($q) => $q->whereNull('effective_to')->orWhere('effective_to', '>=', $asOf))->limit(2)->get();
+        if ($versions->count() !== 1) {
+            return [...$result, 'message' => 'Tepat satu versi kadar kelayakan yang disahkan diperlukan pada tarikh rujukan.'];
         }
-        if ($asOf === $two || $asOf === $five || $asOf < $two) {
-            return [...$result, 'message' => 'Kadar sebelum dua tahun atau tepat pada sempadan dua/lima tahun memerlukan keputusan HR.'];
+        $version = $versions->first();
+        $rules = DB::table('leave_entitlement_rule_drafts as rule')
+            ->join('employment_categories as category', 'category.id', '=', 'rule.category_id')
+            ->where('rule.policy_version_id', $version->id)->where('category.code', $categoryCode)
+            ->whereNull('rule.cancelled_at')->whereNull('rule.cancelled_by')->get(['rule.*']);
+        $matches = [];
+        try {
+            foreach ($rules as $rule) {
+                $match = EntitlementServiceBand::matches($rule, $start, $asOf);
+                if ($match === null) {
+                    return [...$result, 'message' => 'Sempadan ulang tahun 29 Februari memerlukan keputusan HR.'];
+                }
+                if ($match) {
+                    $matches[] = $rule;
+                }
+            }
+        } catch (DomainException $e) {
+            return [...$result, 'message' => $e->getMessage()];
         }
+        if (count($matches) !== 1) {
+            return [...$result, 'message' => 'Tiada band tunggal yang sepadan. Semak konfigurasi atau rujukan Surat Tawaran dengan HR.'];
+        }
+        $rule = $matches[0];
 
-        $manager = $categoryCode === 'DEV-PENGURUS';
-        $higher = $asOf > $five;
-        $units = $higher ? ($manager ? 60 : 50) : ($manager ? 50 : 40);
-
-        return [...$result, 'status' => 'SUGGESTED', 'annual_half_day_units' => $units,
-            'band' => $higher ? '>5 tahun' : '>2 hingga <5 tahun',
-            'message' => 'Kadar cadangan pada tarikh rujukan untuk kategori demo. HR perlu mengesahkan kadar yang terpakai bagi tahun berkenaan; tiada penambahan baki automatik.'];
+        return [...$result, 'status' => 'SUGGESTED', 'annual_half_day_units' => (int) $rule->annual_half_day_units,
+            'band' => $rule->band_description, 'policy_version_id' => (int) $version->id,
+            'rule_id' => (int) $rule->id, 'policy_label' => $version->label,
+            'message' => 'Kadar daripada versi kelayakan yang disahkan. HR masih perlu mengesahkan kelayakan individu, prorata dan had Tabung; tiada posting automatik daripada cadangan ini.'];
     }
 }
