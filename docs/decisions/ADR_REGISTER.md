@@ -141,3 +141,14 @@
 - MOD-005: [Tabung Owner development clarifications TB-Q01–06](MOD-005_Tabung_Owner_Clarifications_2026-11-26.md), 26 November 2026; development approval only.
 
 - MOD-005: [Cancellation Owner development clarifications CR-Q01–04](MOD-005_Cancellation_Owner_Clarifications_2026-11-26.md); development only.
+
+## 2 December 2026 — CT-DEC-040 batch adjustment (Owner development approval)
+
+Owner approved Pelarasan Terpilih (one or many staff), Pelarasan Menyeluruh (all eligible active staff), and GitHub-only implementation on main. This extends existing CT-DEC-040, not a new HR policy or production approval.
+
+- BA-01/02: selected staff or all in-service eligible staff; exclude own account, absent/unconfirmed accounts and other unsupported cases with visible reasons. Explicit selected invalid targets block submission. Preserve existing single-person historical correction and special adjustment.
+- BA-03/04: shared bucket, signed half-day units, year/source year, reason and mandatory evidence; preview each employee's posted balance, pending holds and projected balance. Existing cap, source and negative adjustment guards remain authoritative.
+- BA-05/06: freeze exact reviewed recipient set and balance/hold snapshot on submission; one independent checker decision. Checker must not be a recipient. Changed eligibility, balance, holds or policy prevent approval; reject and prepare again.
+- BA-07/08: individual adjustment rows, audit and ledger posting, grouped by batch; all-or-nothing DB transaction; individual batch members cannot be decided directly; idempotent submission/decision keys; historical rows remain readable.
+- BA-09/10: existing permissions, local/testing gate, compact paginated table, four tabs, semantic light/dark tokens. Existing historical rules retained, with bulk limited to current year initially; older-year single corrections remain available.
+- Acceptance extension AC-CT-DEC-040 / T-CT-DEC-040: 1, 20 and all recipients; preview/exclusions; maker/checker and self-target denial; stale snapshot, direct child approval, repeated request, cap/source/hold rejection, rollback on one failed member, existing historical/special regression. Development source only until safe local verification. Formal HR sign-off and production remain gated.
