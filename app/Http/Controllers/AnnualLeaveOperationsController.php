@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\Leave\AnnualLateReconciliationService;
 use App\Services\Leave\AnnualLeaveYearEndPreview;
 use App\Services\Leave\AnnualLeaveYearCloseService;
+use App\Services\Leave\AnnualLeaveYearTransitionService;
 use App\Services\Leave\ConfirmedVersionLookup;
 use App\Services\Leave\LeaveRequestWorkflowService;
 use App\Services\Leave\LedgerPostedTotals;
@@ -231,6 +232,10 @@ class AnnualLeaveOperationsController extends Controller
             ? $close->eligibility($employeeId, $year, $cap) : null;
 
         $receivingYear = $year + 1;
+        $canRecover = $receivingYear === $this->currentYear()
+            && $request->user()->can('leave.year-end.post') && $request->user()->can('leave.entitlement.credit')
+            && $request->user()->status === 'ACTIVE' && $request->user()->username !== null
+            && DB::connection()->getDriverName() === 'mysql' && DB::connection()->getDatabaseName() === 'kutmb_hr_dev';
         $prefix = 'leave_year_transition:'.$receivingYear.':';
         $latest = DB::table('audit_events')->where('action_code', 'hr.leave.year_transition')
             ->where('target_ref', 'like', $prefix.'%')->groupBy('target_ref')->selectRaw('MAX(id) AS id');
@@ -242,17 +247,19 @@ class AnnualLeaveOperationsController extends Controller
             ->where('employee.service_start', '<=', sprintf('%04d-01-01', $receivingYear))
             ->where(fn ($q) => $q->whereNull('employee.service_end')->orWhere('employee.service_end', '>=', sprintf('%04d-01-01', $receivingYear)))
             ->orderBy('employee.display_name')->orderBy('employee.id')
-            ->paginate(20, ['employee.id', 'employee.employee_no', 'employee.display_name', 'transition.outcome', 'transition.occurred_at', 'transition.metadata'], 'transition_page')
-            ->withQueryString()->through(function ($row): array {
+            ->paginate(20, ['employee.id', 'employee.employee_no', 'employee.display_name', 'employee.user_id', 'transition.outcome', 'transition.occurred_at', 'transition.metadata'], 'transition_page')
+            ->withQueryString()->through(function ($row) use ($canRecover, $request): array {
                 $metadata = json_decode($row->metadata ?? '{}', true);
                 return ['id' => $row->id, 'employee_no' => $row->employee_no, 'display_name' => $row->display_name,
                     'outcome' => $row->outcome ?? 'NOT_RUN', 'occurred_at' => $row->occurred_at,
-                    'reason' => $metadata['reason_code'] ?? null];
+                    'reason' => $metadata['reason_code'] ?? null, 'source' => $metadata['source'] ?? null,
+                    'can_recover' => $canRecover && $row->outcome !== 'SUCCESS' && (int) $row->user_id !== (int) $request->user()->id];
             });
 
         return Inertia::render('leave/Operations', [
             'access' => AnnualLeaveWorkflowController::capabilities($request->user()),
             'transitions' => $transitions, 'receivingYear' => $receivingYear,
+            'canRecover' => $canRecover, 'recoverySummary' => $request->session()->get('leave_year_recovery_summary'),
             'automationEnabled' => (bool) config('leave_automation.enabled'),
             'automationFirstYear' => (int) config('leave_automation.first_year'),
             'mode' => 'year-end', 'year' => $year, 'currentYear' => $this->currentYear(),
@@ -260,6 +267,26 @@ class AnnualLeaveOperationsController extends Controller
             'selectedEmployee' => $employeeId, 'cap' => $cap, 'preview' => $result,
             'closeEligibility' => $eligibility,
         ]);
+    }
+
+    public function recoverYearEnd(Request $request, AnnualLeaveYearTransitionService $transition): RedirectResponse
+    {
+        $data = $request->validate([
+            'receiving_year' => ['required', 'integer', 'in:'.$this->currentYear()],
+            'scope' => ['required', 'in:employee,all'],
+            'employee' => ['required_if:scope,employee', 'nullable', 'integer', 'min:1', 'prohibited_if:scope,all'],
+            'reason' => ['required', 'string', 'max:100'],
+            'acknowledged' => ['accepted'],
+        ]);
+        try {
+            $summary = $transition->recover((int) $request->user()->id, (int) $data['receiving_year'],
+                $data['scope'] === 'employee' ? (int) $data['employee'] : null, $data['reason']);
+        } catch (DomainException $exception) {
+            throw ValidationException::withMessages(['recovery' => $exception->getMessage()]);
+        }
+
+        return redirect()->route('leave.annual.year-end', ['year' => (int) $data['receiving_year'] - 1])
+            ->with('leave_year_recovery_summary', $summary);
     }
 
     public function postYearEnd(Request $request, AnnualLeaveYearCloseService $close): RedirectResponse

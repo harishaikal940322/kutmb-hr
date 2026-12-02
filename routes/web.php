@@ -103,6 +103,9 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class])->prefix('leave
     Route::post('/reports/reviews/{review}/outcome', [AnnualLeaveOperationsController::class, 'recordReviewOutcome'])->whereNumber('review')->middleware(['permission:leave.reports.view', 'permission:leave.attendance.review'])->name('leave.annual.reviews.outcome');
     Route::get('/year-end', [AnnualLeaveOperationsController::class, 'yearEnd'])->middleware('permission:leave.year-end.preview')->name('leave.annual.year-end');
     Route::post('/year-end', [AnnualLeaveOperationsController::class, 'postYearEnd'])->middleware(['permission:leave.year-end.preview', 'permission:leave.year-end.post'])->name('leave.annual.year-end.post');
+    Route::post('/year-end/recover', [AnnualLeaveOperationsController::class, 'recoverYearEnd'])
+        ->middleware(['permission:leave.year-end.preview', 'permission:leave.year-end.post', 'permission:leave.entitlement.credit'])
+        ->name('leave.annual.year-end.recover');
     Route::get('/record', [AnnualLeaveOperationsController::class, 'record'])->middleware('permission:leave.request.record-on-behalf')->name('leave.annual.record');
     Route::post('/record', [AnnualLeaveOperationsController::class, 'submitRecord'])->middleware('permission:leave.request.record-on-behalf')->name('leave.annual.record.store');
 });
