@@ -230,8 +230,31 @@ class AnnualLeaveOperationsController extends Controller
         $eligibility = $employeeId !== null && $cap !== null && $request->user()->can('leave.year-end.post')
             ? $close->eligibility($employeeId, $year, $cap) : null;
 
+        $receivingYear = $year + 1;
+        $prefix = 'leave_year_transition:'.$receivingYear.':';
+        $latest = DB::table('audit_events')->where('action_code', 'hr.leave.year_transition')
+            ->where('target_ref', 'like', $prefix.'%')->groupBy('target_ref')->selectRaw('MAX(id) AS id');
+        $transitions = DB::table('employees as employee')
+            ->leftJoin('audit_events as transition', function ($join) use ($prefix, $latest): void {
+                $join->on('transition.target_ref', '=', DB::raw("CONCAT('".$prefix."', employee.id)"))
+                    ->whereIn('transition.id', $latest);
+            })
+            ->where('employee.service_start', '<=', sprintf('%04d-01-01', $receivingYear))
+            ->where(fn ($q) => $q->whereNull('employee.service_end')->orWhere('employee.service_end', '>=', sprintf('%04d-01-01', $receivingYear)))
+            ->orderBy('employee.display_name')->orderBy('employee.id')
+            ->paginate(20, ['employee.id', 'employee.employee_no', 'employee.display_name', 'transition.outcome', 'transition.occurred_at', 'transition.metadata'], 'transition_page')
+            ->withQueryString()->through(function ($row): array {
+                $metadata = json_decode($row->metadata ?? '{}', true);
+                return ['id' => $row->id, 'employee_no' => $row->employee_no, 'display_name' => $row->display_name,
+                    'outcome' => $row->outcome ?? 'NOT_RUN', 'occurred_at' => $row->occurred_at,
+                    'reason' => $metadata['reason_code'] ?? null];
+            });
+
         return Inertia::render('leave/Operations', [
             'access' => AnnualLeaveWorkflowController::capabilities($request->user()),
+            'transitions' => $transitions, 'receivingYear' => $receivingYear,
+            'automationEnabled' => (bool) config('leave_automation.enabled'),
+            'automationFirstYear' => (int) config('leave_automation.first_year'),
             'mode' => 'year-end', 'year' => $year, 'currentYear' => $this->currentYear(),
             'employees' => DB::table('employees')->orderBy('display_name')->get(['id', 'employee_no', 'display_name']),
             'selectedEmployee' => $employeeId, 'cap' => $cap, 'preview' => $result,

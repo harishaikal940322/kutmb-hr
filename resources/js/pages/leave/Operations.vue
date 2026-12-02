@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
+import CompactTablePagination from '@/components/CompactTablePagination.vue';
 import AnnualLeaveNavigation, { type AnnualAccess } from './AnnualLeaveNavigation.vue';
 
 type Row = Record<string, string | number | null>;
@@ -11,6 +12,8 @@ const props = defineProps<{
     entries?: Page; balance?: { annual_half_day_units: number; tabung_half_day_units: number } | null; employeeName?: string;
     deficitsOnly?: boolean; summary?: Row[]; reviews?: Page; reviewSlots?: Record<string, { id: number; leave_date: string; session_code: string }[]>; accounts?: Page; employees?: { id: number; employee_no: string; display_name: string }[];
     selectedEmployee?: number | null; cap?: number | null; preview?: Record<string, number | string | boolean> | null;
+    transitions?: { data: { id: number; employee_no: string; display_name: string; outcome: string; occurred_at: string | null; reason: string | null }[]; current_page: number; per_page: number; total: number };
+    receivingYear?: number; automationEnabled?: boolean; automationFirstYear?: number;
     closeEligibility?: { can_post: boolean; reason: string | null; snapshot: { annual: number; pending: number; tabung: number; transfer: number } | null } | null;
 }>();
 defineOptions({ layout: { breadcrumbs: [{ title: 'Cuti Tahunan', href: '/leave/annual' }] } });
@@ -21,6 +24,10 @@ const employee = ref<number | ''>(props.selectedEmployee ?? '');
 const success = ref(false);
 const closeForm = useForm({ employee: 0, year: props.year, cap: 0, annual: 0, pending: 0, tabung: 0, transfer: 0, reason: '', acknowledged: false });
 const closeNotice = ref('');
+const transitionLabels: Record<string, string> = { SUCCESS: 'Selesai', DEFERRED: 'Ditangguhkan', FAILED: 'Gagal', NOT_RUN: 'Belum diproses' };
+function transitionPage(page: number) {
+    router.get('/leave/annual/year-end', { year: props.year, employee: props.selectedEmployee || undefined, transition_page: page }, { preserveScroll: true, preserveState: true });
+}
 const selectedReview = ref<number | null>(null);
 const reviewNotice = ref('');
 const reviewForm = useForm({ finding: 'REFERRED', note: '', evidence_reference: '', operation_key: '', unused_slots: [] as number[] });
@@ -112,6 +119,23 @@ const previewFields = [
                     <section class="overflow-x-auto rounded-xl border border-border bg-card p-4"><h2 class="mb-2 font-semibold">Kes semakan HR</h2><p class="mb-3 text-sm text-muted-foreground">EL retrospektif atau AL lewat ditolak. Ini rekod semakan, bukan keputusan kehadiran atau potongan gaji.</p><table class="w-full min-w-[560px] text-left text-sm"><thead class="border-b border-border text-muted-foreground"><tr><th class="p-2">Staf</th><th class="p-2">Rujukan</th><th class="p-2">Jenis</th><th class="p-2">Dibuka</th><th class="p-2">Hasil / tindakan</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="row in reviews?.data" :key="row.id"><td class="p-2">{{ row.display_name }}</td><td class="p-2 break-all">{{ row.request_key }}</td><td class="p-2">{{ row.review_code }}<span v-if="Number(row.legacy_missing_claim) === 1" class="block text-xs text-muted-foreground">Legacy: sumber belum disahkan. Rekonsiliasi tertakluk pada bukti sumber asal.</span></td><td class="p-2">{{ row.opened_at }}</td><td class="p-2"><span v-if="row.finding">{{ findingLabels[String(row.finding)] ?? row.finding }}<span v-if="row.finding === 'PARTIAL_NON_USE_CONFIRMED'" class="block text-xs text-muted-foreground">{{ row.partial_non_use_count }} sesi disahkan tidak digunakan; selebihnya kekal dilindungi.</span></span><button v-else-if="row.can_record" type="button" class="text-primary underline" @click="openReview(Number(row.id))">Rekod hasil</button><span v-else>Belum direkodkan</span></td></tr></tbody></table><p v-if="reviewNotice" role="status" class="mt-3 text-sm">{{ reviewNotice }}</p><form v-if="selectedReview !== null" class="mt-4 space-y-3 rounded-lg border border-border p-4" @submit.prevent="saveReview"><h3 class="font-semibold">Hasil semakan #{{ selectedReview }}</h3><p class="text-xs text-muted-foreground">Rekod bukti sintetik sahaja. Pengesahan semua atau sebahagian sesi AL lama tidak digunakan boleh memindahkan baki yang layak ke Tabung atau burn lebihan. Sesi lain kekal untuk semakan HR; tiada perubahan gaji.</p><label class="block text-sm">Dapatan<select v-model="reviewForm.finding" :class="input"><template v-for="(label, code) in findingLabels" :key="code"><option v-if="(code !== 'NO_ABSENCE_CONFIRMED' || reviews?.data.find(row => Number(row.id) === selectedReview)?.review_code === 'LATE_AL_REJECTION') && (code !== 'PARTIAL_NON_USE_CONFIRMED' || !!reviewSlots?.[String(selectedReview)]?.length)" :value="code">{{ label }}</option></template></select></label><fieldset v-if="reviewForm.finding === 'PARTIAL_NON_USE_CONFIRMED'" class="space-y-2 rounded-lg border border-border p-3"><legend class="px-1 text-sm font-semibold">Sesi disahkan tidak digunakan</legend><p class="text-xs text-muted-foreground">Tandakan sesi berdasarkan bukti HR sahaja. Sesi lain kekal dilindungi untuk tindakan lanjut; tiada potongan kehadiran atau gaji automatik.</p><label v-for="slot in reviewSlots?.[String(selectedReview)] ?? []" :key="slot.id" class="flex items-center gap-2 text-sm"><input v-model="reviewForm.unused_slots" type="checkbox" :value="Number(slot.id)" />{{ slot.leave_date }} · {{ slot.session_code }}</label></fieldset><label class="block text-sm">Catatan<textarea v-model="reviewForm.note" :class="input" required maxlength="1000" /></label><label class="block text-sm">Rujukan bukti<input v-model="reviewForm.evidence_reference" :class="input" required maxlength="255" /></label><p v-for="(error, field) in reviewForm.errors" :key="field" class="text-sm text-destructive">{{ error }}</p><div class="flex gap-3"><button :class="button" :disabled="reviewForm.processing">Simpan hasil</button><button type="button" class="text-sm" @click="selectedReview = null">Batal</button></div></form><p v-if="!reviews?.data.length" class="p-3 text-sm text-muted-foreground">Tiada kes semakan.</p><nav class="mt-3 flex gap-4 text-sm text-primary"><Link v-if="reviews?.prev_page_url" :href="reviews.prev_page_url">Sebelum</Link><Link v-if="reviews?.next_page_url" :href="reviews.next_page_url">Seterusnya</Link></nav></section>
                 </template>
                 <template v-else-if="mode === 'year-end'">
+                    <section v-if="transitions" class="rounded-xl border border-border bg-card">
+                        <div class="space-y-1 px-3 py-3">
+                            <h2 class="text-sm font-semibold">Status automasi tahun {{ receivingYear }}</h2>
+                            <p class="text-xs text-muted-foreground">{{ automationEnabled ? 'Automasi dikonfigurasi' : 'Automasi belum diaktifkan' }}<template v-if="automationFirstYear"> · Tahun mula {{ automationFirstYear }}</template>. Jadual 1 Januari 00:00 MYT dan percubaan semula harian apabila scheduler aktif.</p>
+                            <p class="text-xs text-muted-foreground">Status berdasarkan rekod percubaan automasi. Penutupan manual akan diiktiraf pada percubaan seterusnya.</p>
+                        </div>
+                        <div class="overflow-x-auto" role="region" tabindex="0" aria-label="Status automasi tahun cuti">
+                            <table class="w-full min-w-[620px] text-left text-sm">
+                                <thead class="bg-table-header text-table-header-foreground"><tr><th class="px-3 py-2">Pekerja</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Semakan terakhir</th><th class="px-3 py-2">Catatan</th></tr></thead>
+                                <tbody class="divide-y divide-border">
+                                    <tr v-for="row in transitions.data" :key="row.id"><td class="px-3 py-2">{{ row.display_name }}<span class="block text-xs text-muted-foreground">{{ row.employee_no }}</span></td><td class="px-3 py-2" :class="row.outcome === 'FAILED' ? 'text-destructive' : ''">{{ transitionLabels[row.outcome] ?? row.outcome }}</td><td class="px-3 py-2">{{ row.occurred_at ?? 'Belum ada' }}</td><td class="px-3 py-2">{{ row.reason === 'COMPLETED' ? 'Transaksi automatik selesai' : row.reason === 'ALREADY_COMPLETED' ? 'Transaksi sedia ada disahkan' : (row.reason ?? 'Tiada') }}</td></tr>
+                                    <tr v-if="!transitions.data.length"><td colspan="4" class="px-3 py-3 text-muted-foreground">Tiada pekerja dalam tempoh perkhidmatan.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <CompactTablePagination :total="transitions.total" :page="transitions.current_page" :page-size="transitions.per_page" label="Halaman status automasi" @change="transitionPage" />
+                    </section>
                     <p class="rounded-xl border border-border bg-muted/30 p-4 text-sm leading-6">Pratonton dahulu. Baki pending tidak dipindahkan. Pindahan manual hanya tersedia jika kedua-dua tahun sudah dikreditkan, cap tidak menurun dan semua baki layak muat dalam Tabung. Tiada pelupusan automatik.</p>
                     <div v-if="selectedEmployee" class="rounded-xl border border-border bg-card p-4">
                         <p class="text-sm text-muted-foreground">Had Tabung tahun penerima {{ props.year + 1 }}</p>

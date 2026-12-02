@@ -24,6 +24,9 @@ class AnnualLeaveYearTransitionService
             || DB::connection()->getDatabaseName() !== 'kutmb_hr_dev') {
             throw new DomainException('Automasi hanya untuk pangkalan data development yang disahkan dan diaktifkan.');
         }
+        if ((int) config('leave_automation.first_year') < 2027) {
+            throw new DomainException('Tetapkan tahun mula automasi (2027 atau selepasnya).');
+        }
         if ($this->actorIds() === []) {
             throw new DomainException('Konfigurasikan ID pegawai HR aktif dengan kedua-dua kebenaran posting.');
         }
@@ -44,6 +47,9 @@ class AnnualLeaveYearTransitionService
         $year = (int) now('Asia/Kuala_Lumpur')->year;
         $boundary = sprintf('%04d-01-01', $year);
         $summary = ['year' => $year, 'completed' => 0, 'already_completed' => 0, 'deferred' => 0, 'failed' => 0];
+        if ($year < (int) config('leave_automation.first_year')) {
+            return $summary;
+        }
         DB::table('employees')->where('service_start', '<=', $boundary)
             ->where(fn ($query) => $query->whereNull('service_end')->orWhere('service_end', '>=', $boundary))
             ->select('id')->chunkById(100, function ($employees) use ($year, &$summary): void {
@@ -147,7 +153,7 @@ class AnnualLeaveYearTransitionService
     private function record(int $employeeId, int $year, ?int $actorId, string $outcome, string $reason): void
     {
         $target = 'leave_year_transition:'.$year.':'.$employeeId;
-        $reason = mb_substr($reason, 0, 100);
+        $reason = mb_strcut($reason, 0, 100, 'UTF-8');
         $latest = AuditEvent::query()->where('action_code', 'hr.leave.year_transition')->where('target_ref', $target)->latest('id')->first();
         if ($latest !== null && $latest->outcome === $outcome
             && ($latest->metadata['reason_code'] ?? null) === $reason) {
