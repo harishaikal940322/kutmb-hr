@@ -18,6 +18,7 @@ type Employee = {
     confirmed_half_day_units: number | null;
     entitlement_status: 'NO_ACCOUNT' | 'UNCONFIRMED' | 'CONFIRMED' | 'CREDITED';
     confirmed_at: string | null;
+    new_hire: boolean; eligibility_effective_on: string | null; prorata_annual_units: number | null; credit_disabled_reason: string | null;
     tabung_cap_effective_from: string | null;
     tabung_capacity: { cap_units: number | null; posted_units: number | null; remaining_units: number | null; excess_units: number | null };
     rate_suggestion: {
@@ -44,9 +45,9 @@ defineOptions({
 const search = ref(props.filters.search);
 const year = ref(props.filters.year);
 const expanded = ref<number | null>(null);
-const confirmation = useForm({ year: props.filters.year, units: '', annual_units: null as number | null, reference: '', key: '' });
+const confirmation = useForm({ year: props.filters.year, units: '', annual_units: null as number | null, eligibility_effective_on: '', reference: '', key: '' });
 const confirmed = ref('');
-const credit = useForm({});
+const credit = useForm({ year: props.filters.year });
 const tabungRate = useForm({ year: props.filters.year, units: 0, effective_from: '', reference: '', key: '' });
 const tabungRateDays = ref('');
 function resetTabungRate() {
@@ -153,6 +154,8 @@ function expand(row: Employee) {
 }
 
 function postCredit(row: Employee) {
+    if (row.credit_disabled_reason || credit.processing) return;
+    credit.year = props.filters.year;
     credit.post(`/leave/annual/entitlements/${row.id}/credit`, {
         preserveScroll: true,
         onSuccess: () => {
@@ -162,6 +165,7 @@ function postCredit(row: Employee) {
 }
 
 function confirm(row: Employee) {
+    if (row.new_hire && (!confirmation.eligibility_effective_on || confirmation.annual_units === null)) return;
     confirmation.year = props.filters.year;
     confirmation.key ||= crypto.randomUUID();
     confirmation.post(`/leave/annual/entitlements/${row.id}/confirm`, {
@@ -327,11 +331,14 @@ function date(value: string | null) {
                                                 <p v-if="prorataError" role="alert" class="text-sm text-destructive">{{ prorataError }}</p>
                                                 <p class="text-xs leading-5 text-muted-foreground">Kadar probation 6 hari merupakan peraturan kredit berasingan, bukan kadar tahunan untuk diproratakan. Kenaikan pangkat, penamatan pertengahan bulan dan pembundaran tepat di tengah masih memerlukan keputusan HR.</p>
                                             </form>
-                                            <form v-if="expanded === row.id && canCreditEntitlement && row.entitlement_status === 'CONFIRMED'"
-                                                class="mt-4 space-y-3 border-t border-border pt-4" @submit.prevent="postCredit(row)">
+                                            <form v-if="expanded === row.id && canCreditEntitlement"
+                                                class="mt-3 space-y-2 border-t border-border pt-3" @submit.prevent="postCredit(row)">
+                                                <h3 class="text-sm font-semibold">{{ row.new_hire ? 'Kredit prorata pekerja baharu' : 'Kredit kelayakan tahunan' }}</h3>
+                                                <p v-if="row.new_hire" class="text-xs text-muted-foreground">Tarikh kuat kuasa: {{ date(row.eligibility_effective_on) }} · Kadar penuh: {{ days(row.prorata_annual_units) }}. Kredit sekali gus, bukan akruan bulanan.</p>
+                                                <p v-if="row.credit_disabled_reason" class="text-xs text-muted-foreground">{{ row.credit_disabled_reason }}</p>
                                                 <p v-for="error in credit.errors" :key="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
-                                                <button type="submit" :disabled="credit.processing" class="min-h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-                                                    {{ credit.processing ? 'Merekod…' : 'Kreditkan kelayakan 1 Januari' }}
+                                                <button type="submit" :disabled="credit.processing || !!row.credit_disabled_reason" class="min-h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50 disabled:cursor-not-allowed">
+                                                    {{ credit.processing ? 'Merekod…' : row.new_hire ? 'Kreditkan prorata' : 'Kreditkan kelayakan 1 Januari' }}
                                                 </button>
                                             </form>
                                             <form
@@ -345,12 +352,17 @@ function date(value: string | null) {
                                                         <input v-model="confirmation.units" type="number" required min="1" step="1" class="block h-10 w-full rounded-lg border border-input bg-background px-3" @input="confirmation.annual_units = null; confirmation.key = ''" />
                                                         <span v-if="confirmation.annual_units !== null" class="text-xs text-muted-foreground">Daripada pengiraan server; akan disemak semula semasa pengesahan.</span>
                                                     </label>
+                                                    <label v-if="row.new_hire" class="space-y-1 text-sm">Tarikh kuat kuasa kelayakan (disahkan HR)
+                                                        <input v-model="confirmation.eligibility_effective_on" type="date" required :min="row.service_start" :max="filters.year + '-12-31'" class="block h-10 w-full rounded-lg border border-input bg-background px-3" @change="confirmation.key = ''" />
+                                                        <span class="text-xs text-muted-foreground">Tarikh kelayakan tidak ditentukan secara automatik daripada probation. Gunakan hasil pengiraan prorata sebelum pengesahan.</span>
+                                                    </label>
                                                     <label class="space-y-1 text-sm">Rujukan pengesahan
                                                         <input v-model="confirmation.reference" type="text" required maxlength="120" class="block h-10 w-full rounded-lg border border-input bg-background px-3" />
                                                     </label>
                                                 </fieldset>
                                                 <p v-for="error in confirmation.errors" :key="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
-                                                <button type="submit" :disabled="confirmation.processing" class="min-h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+                                                <p v-if="row.new_hire && (!confirmation.eligibility_effective_on || confirmation.annual_units === null)" class="text-xs text-muted-foreground">Lengkapkan pratonton prorata dan tarikh kelayakan dahulu.</p>
+                                                <button type="submit" :disabled="confirmation.processing || !Number(confirmation.units) || !confirmation.reference.trim() || (row.new_hire && (!confirmation.eligibility_effective_on || confirmation.annual_units === null))" class="min-h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
                                                     {{ confirmation.processing ? 'Mengesahkan…' : 'Sahkan kelayakan' }}
                                                 </button>
                                             </form>

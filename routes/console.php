@@ -12,4 +12,6 @@ Artisan::command('inspire', function () {
 if (app()->environment(['local', 'testing']) && config('leave_automation.enabled')) {
     Schedule::command('leave:year-transition')->dailyAt('00:00')->timezone('Asia/Kuala_Lumpur')
         ->withoutOverlapping(120);
+    Schedule::command('leave:new-hire-credit')->dailyAt('00:05')->timezone('Asia/Kuala_Lumpur')
+        ->withoutOverlapping(120);
 }

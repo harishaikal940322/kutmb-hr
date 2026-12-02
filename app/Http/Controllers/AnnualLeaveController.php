@@ -98,7 +98,7 @@ class AnnualLeaveController extends Controller
             ->get()->keyBy('employee_id');
         $capacity = app(TabungCapacity::class);
 
-        $employees->through(function ($employee) use ($assignments, $accounts, $today, $rateDate, $rateAssignments, $rateResolver, $tabungBalances, $capacity): array {
+        $employees->through(function ($employee) use ($assignments, $accounts, $today, $rateDate, $rateAssignments, $rateResolver, $tabungBalances, $capacity, $user): array {
             $inService = $employee->service_start <= $today
                 && ($employee->service_end === null || $employee->service_end >= $today);
             $current = $assignments->get($employee->id, collect());
@@ -119,6 +119,9 @@ class AnnualLeaveController extends Controller
                 $creditReason = 'Sahkan kelayakan dahulu.';
             } elseif ($newHire || $account?->eligibility_effective_on !== null) {
                 try {
+                    if (DB::table('employees')->where('id', $employee->id)->where('user_id', $user->id)->exists()) {
+                        throw new DomainException('Pengkreditan akaun sendiri tidak dibenarkan.');
+                    }
                     app(NewHireEntitlementEligibility::class)->assertDue($employee, $account, $today);
                 } catch (DomainException $e) {
                     $creditReason = $e->getMessage();
@@ -210,9 +213,9 @@ class AnnualLeaveController extends Controller
     public function credit(Request $request, int $employee, AnnualEntitlementCreditService $entitlements): RedirectResponse
     {
         $today = now('Asia/Kuala_Lumpur');
-        $data = $request->validate(['year' => ['required', 'integer', 'in:'.$today->year]]);
+        $data = $request->validate(['year' => ['nullable', 'integer', 'in:'.$today->year]]);
         $confirmation = DB::table('leave_annual_entitlement_confirmations')
-            ->where('employee_id', $employee)->where('leave_year', $data['year'])->first();
+            ->where('employee_id', $employee)->where('leave_year', $data['year'] ?? $today->year)->first();
         abort_if($confirmation === null, 404);
 
         try {
