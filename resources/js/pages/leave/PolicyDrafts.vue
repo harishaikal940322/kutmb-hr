@@ -5,6 +5,7 @@ import VersionCancellationForm from './VersionCancellationForm.vue';
 import EntitlementCancellationForm from './EntitlementCancellationForm.vue';
 import EntitlementDraftEditForm from './EntitlementDraftEditForm.vue';
 import EntitlementDraftForm from './EntitlementDraftForm.vue';
+import EntitlementRuleConfirmation from './EntitlementRuleConfirmation.vue';
 import PolicyEditForm from './PolicyEditForm.vue';
 import ScheduleSimulationForm from './ScheduleSimulationForm.vue';
 type Version = {
@@ -16,6 +17,9 @@ type Version = {
     work_start: string | null;
     session_boundary: string | null;
     work_end: string | null;
+    entitlement_confirmed_at: string | null;
+    entitlement_confirmed_by: number | null;
+    entitlement_confirmation_reference: string | null;
     confirmed_at: string | null;
     confirmed_by: number | null;
     schedule_simulated_at: string | null;
@@ -48,10 +52,13 @@ type EntitlementDraft = {
     category_id: number;
     band_description: string;
     annual_half_day_units: number | null;
+    min_service_years: number | null; max_service_years: number | null;
+    min_inclusive: boolean | number | null; max_inclusive: boolean | number | null;
     cancelled_at: string | null;
     cancelled_by: number | null;
 };
-defineProps<{
+const props = defineProps<{
+    canConfirmRates: boolean;
     access: AnnualAccess;
     versions: Version[];
     history: History[];
@@ -63,9 +70,23 @@ defineProps<{
         previous_category_name: string;
         previous_band_description: string;
         previous_annual_half_day_units: number | null;
+        previous_service_band: string | null;
         created_at: string;
     }[];
 }>();
+function bandLabel(rule: EntitlementDraft): string {
+    if (rule.min_service_years == null || rule.min_inclusive == null) return 'Sempadan belum ditetapkan';
+    return (rule.min_inclusive ? '≥ ' : '> ') + rule.min_service_years + ' tahun' + (rule.max_service_years == null ? '' : ' · ' + (rule.max_inclusive ? '≤ ' : '< ') + rule.max_service_years + ' tahun');
+}
+function confirmationDisabledReason(version: Version): string | null {
+    if (version.entitlement_confirmed_at || version.entitlement_confirmed_by) return 'Versi kadar telah disahkan.';
+    if (version.cancelled_at || version.cancelled_by) return 'Versi dibatalkan.';
+    if (!version.effective_to) return 'Tetapkan tarikh tamat versi.';
+    const active = props.entitlementDrafts.filter(rule => rule.policy_version_id === version.id && !rule.cancelled_at && !rule.cancelled_by);
+    if (!active.length) return 'Tambah sekurang-kurangnya satu band.';
+    if (active.some(rule => rule.min_service_years == null || rule.min_inclusive == null || !rule.annual_half_day_units || (rule.max_service_years != null && rule.max_inclusive == null))) return 'Lengkapkan sempadan dan kadar semua band aktif.';
+    return null;
+}
 const weekdays = [
     'Isnin',
     'Selasa',
@@ -106,7 +127,7 @@ function submit() {
             <h1 class="text-3xl font-semibold">Draf Dasar Cuti</h1>
             <p class="mt-2 text-sm text-muted-foreground">
                 Data sintetik untuk pembangunan. Medan kosong belum ditetapkan;
-                draf tidak mengaktifkan dasar atau pengiraan cuti.
+                draf tidak mengaktifkan kadar. Versi kadar yang disahkan digunakan untuk cadangan kelayakan.
             </p>
         </header>
         <section class="space-y-4" aria-labelledby="new-policy">
@@ -222,6 +243,8 @@ function submit() {
                     </p>
                     <VersionCancellationForm
                         v-if="
+                            !version.entitlement_confirmed_at &&
+                            !version.entitlement_confirmed_by &&
                             !version.confirmed_at &&
                             !version.confirmed_by &&
                             !version.schedule_simulated_at &&
@@ -259,8 +282,7 @@ function submit() {
                         "
                         class="text-sm"
                     >
-                        Jadual disahkan untuk simulasi sahaja; dasar dan
-                        kelayakan belum diluluskan.
+                        Jadual disahkan untuk simulasi sahaja. Pengesahan kadar kelayakan dibuat secara berasingan.
                     </p>
                     <ScheduleSimulationForm
                         v-if="
@@ -330,8 +352,7 @@ function submit() {
                     </details>
                     <div class="mt-3 text-sm">
                         <p class="font-medium">
-                            Cadangan kelayakan (tidak boleh digunakan untuk
-                            pengiraan)
+                            Band kadar kelayakan
                         </p>
                         <ul class="mt-1 space-y-1">
                             <li
@@ -348,6 +369,7 @@ function submit() {
                                     'Belum ditetapkan'
                                 }}
                                 unit separuh hari
+                                <span class="block text-xs text-muted-foreground">{{ bandLabel(rule) }}<template v-if="version.entitlement_confirmed_at"> · Disahkan</template></span>
                                 <details
                                     v-if="
                                         entitlementHistory.some(
@@ -381,6 +403,7 @@ function submit() {
                                                 'Belum ditetapkan'
                                             }}
                                             unit separuh hari
+                                            <span v-if="entry.previous_service_band" class="block text-xs break-all">Sempadan terdahulu: {{ entry.previous_service_band }}</span>
                                         </li>
                                     </ul>
                                 </details>
@@ -395,7 +418,9 @@ function submit() {
                                 </p>
                                 <EntitlementCancellationForm
                                     v-if="
-                                        !version.confirmed_at &&
+                                        !version.entitlement_confirmed_at &&
+                            !version.entitlement_confirmed_by &&
+                            !version.confirmed_at &&
                                         !version.confirmed_by &&
                                         !version.schedule_simulated_at &&
                                         !version.schedule_simulated_by &&
@@ -413,7 +438,9 @@ function submit() {
                                 />
                                 <EntitlementDraftEditForm
                                     v-if="
-                                        !version.confirmed_at &&
+                                        !version.entitlement_confirmed_at &&
+                            !version.entitlement_confirmed_by &&
+                            !version.confirmed_at &&
                                         !version.confirmed_by &&
                                         !version.schedule_simulated_at &&
                                         !version.schedule_simulated_by &&
@@ -431,6 +458,8 @@ function submit() {
                     </div>
                     <EntitlementDraftForm
                         v-if="
+                            !version.entitlement_confirmed_at &&
+                            !version.entitlement_confirmed_by &&
                             !version.confirmed_at &&
                             !version.confirmed_by &&
                             !version.schedule_simulated_at &&
@@ -441,8 +470,12 @@ function submit() {
                         :version-id="version.id"
                         :categories="categories"
                     />
+                    <p v-if="version.entitlement_confirmed_at" class="mt-3 rounded-md border border-border bg-muted/30 p-3 text-xs"><strong>Kadar disahkan:</strong> {{ version.entitlement_confirmation_reference }} · {{ version.entitlement_confirmed_at }}</p>
+                    <EntitlementRuleConfirmation v-if="canConfirmRates" :key="'confirm-' + version.id" :version-id="version.id" :disabled-reason="confirmationDisabledReason(version)" />
                     <PolicyEditForm
                         v-if="
+                            !version.entitlement_confirmed_at &&
+                            !version.entitlement_confirmed_by &&
                             !version.confirmed_at &&
                             !version.confirmed_by &&
                             !version.schedule_simulated_at &&

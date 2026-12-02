@@ -24,6 +24,7 @@ type Employee = {
         status: 'REVIEW' | 'NOT_IN_SERVICE' | 'PROBATION' | 'SUGGESTED';
         as_of: string; completed_years: number | null; annual_half_day_units: number | null;
         probation_half_day_units: number | null; band: string | null; message: string;
+        policy_version_id: number | null; rule_id: number | null; policy_label: string | null;
     };
 };
 type PaginationLink = { url: string | null; label: string; active: boolean };
@@ -104,6 +105,18 @@ async function previewProrata(row: Employee) {
     } finally {
         if (sequence === previewSequence) prorataLoading.value = false;
     }
+}
+
+function useConfiguredRate(row: Employee) {
+    const rate = row.rate_suggestion;
+    if (rate.status !== 'SUGGESTED' || rate.annual_half_day_units === null) return;
+    rateDays.value = String(rate.annual_half_day_units / 2);
+    tabungRateDays.value = String(rate.annual_half_day_units / 2);
+    const reference = 'POLICY-' + rate.policy_version_id + '/RULE-' + rate.rule_id + '/' + rate.as_of;
+    confirmation.reference = reference;
+    tabungRate.reference = reference;
+    confirmation.key = '';
+    tabungRate.key = '';
 }
 
 function useProrata() {
@@ -251,7 +264,7 @@ function date(value: string | null) {
                                                 <div class="flex flex-wrap items-start justify-between gap-2">
                                                     <div>
                                                         <h2 class="font-semibold">Kadar automatik berdasarkan tempoh perkhidmatan</h2>
-                                                        <p class="mt-1 text-xs text-muted-foreground">Cadangan kategori demo · Tarikh rujukan {{ date(row.rate_suggestion.as_of) }}</p>
+                                                        <p class="mt-1 text-xs text-muted-foreground">{{ row.rate_suggestion.policy_label ?? 'Kadar kelayakan' }} · Tarikh rujukan {{ date(row.rate_suggestion.as_of) }}</p>
                                                     </div>
                                                     <span class="rounded-full bg-muted px-2.5 py-1 text-xs font-medium">{{ row.rate_suggestion.status === 'SUGGESTED' ? 'Kadar dikenal pasti' : row.rate_suggestion.status === 'PROBATION' ? 'Probation' : 'Semakan HR' }}</span>
                                                 </div>
@@ -261,7 +274,7 @@ function date(value: string | null) {
                                                     <div><p class="text-xs text-muted-foreground">{{ row.rate_suggestion.status === 'PROBATION' ? 'Kredit probation (belum dipos)' : 'Kadar tahunan cadangan' }}</p><p class="mt-1 text-xl font-semibold text-primary">{{ days(row.rate_suggestion.annual_half_day_units ?? row.rate_suggestion.probation_half_day_units) }}</p></div>
                                                 </div>
                                                 <p class="text-sm text-muted-foreground">{{ row.rate_suggestion.message }}</p>
-                                                <button v-if="canConfirmEntitlement && row.rate_suggestion.status === 'SUGGESTED' && row.rate_suggestion.annual_half_day_units !== null" type="button" class="min-h-10 rounded-lg border border-border px-3 text-sm font-semibold" @click="rateDays = String(row.rate_suggestion.annual_half_day_units / 2)">Guna kadar cadangan untuk pratonton</button>
+                                                <div v-if="canConfirmEntitlement" class="flex flex-wrap items-center gap-2"><button type="button" class="min-h-10 rounded-lg border border-border px-3 text-sm font-semibold disabled:opacity-50" :disabled="row.rate_suggestion.status !== 'SUGGESTED' || row.rate_suggestion.annual_half_day_units === null" @click="useConfiguredRate(row)">Guna kadar untuk pratonton</button><span v-if="row.rate_suggestion.status !== 'SUGGESTED'" class="text-xs text-muted-foreground">Kadar berstruktur yang sepadan diperlukan.</span></div>
                                             </section>
                                             <section v-if="expanded === row.id" class="mt-4 space-y-3 rounded-lg border border-border bg-card p-4">
                                                 <div><h2 class="font-semibold">Kapasiti Tabung Cuti</h2><p class="mt-1 text-xs text-muted-foreground">Had berdasarkan kadar tahunan penuh yang disahkan secara berasingan untuk {{ filters.year }}, bukan jumlah AL selepas prorata. Baki dipos ialah baki Tabung semasa.</p></div>
