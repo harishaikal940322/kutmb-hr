@@ -78,13 +78,13 @@ class LeaveAdjustmentService
         }, 3);
     }
 
-    public function decide(int $actor, int $id, array $data): void
+    public function decide(int $actor, int $id, array $data, ?int $batchId = null): void
     {
         $this->assertLocal();
-        DB::transaction(function () use ($actor, $id, $data): void {
+        DB::transaction(function () use ($actor, $id, $data, $batchId): void {
             $this->authorize($actor, 'leave.adjustment.decide');
             $candidate = DB::table('leave_balance_adjustments')->where('id', $id)->first();
-            if ($candidate === null) {
+            if ($candidate === null || ($candidate->batch_id === null ? null : (int) $candidate->batch_id) !== $batchId) {
                 throw new DomainException('Pelarasan tidak ditemui.');
             }
             $employee = DB::table('employees')->where('id', $candidate->employee_id)->lockForUpdate()->first();
@@ -123,41 +123,7 @@ class LeaveAdjustmentService
                         || ! DB::table('leave_annual_year_closes')->where('annual_account_id', $annual->id)->exists()))) {
                     throw new DomainException('Pelarasan AL tahun tertutup perlu pengakuan kelayakan baru dan pengesahan bebas HR.');
                 }
-                $confirmed = DB::table('leave_annual_entitlement_confirmations')->where('annual_account_id', $annual->id)->first();
-                if ($confirmed === null || ! DB::table('leave_ledger_entries')->where('annual_account_id', $annual->id)
-                    ->where('kind', 'annual_entitlement_credit')->where('signed_half_day_units', $confirmed->confirmed_half_day_units)->exists()) {
-                    throw new DomainException('Kelayakan tahunan perlu disahkan dan dikreditkan.');
-                }
-                [$before, $pending] = $this->snapshot($annual->id, $tabung->id, $row->bucket);
-                if ($before !== (int) $row->prepared_balance || $pending !== (int) $row->prepared_pending) {
-                    throw new DomainException('Baki atau tempahan berubah selepas penyediaan. Tolak dan sediakan semula.');
-                }
-                if ($historical && $before < $pending) {
-                    throw new DomainException('Defisit tahun tertutup memerlukan semakan khusus HR.');
-                }
-                $after = $before + (int) $row->signed_units;
-                if ($row->signed_units < 0 && $after < $pending) {
-                    throw new DomainException('Pengurangan yang menyebabkan kekurangan baki atau mengganggu tempahan memerlukan semakan khusus HR.');
-                }
-                if ($row->bucket === 'TABUNG') {
-                    $cap = (new TabungCapacity)->confirmedCapFor((int) $employee->id, (int) $row->leave_year);
-                    if ($cap === null) {
-                        throw new DomainException('Sahkan kadar tahunan penuh Tabung dahulu.');
-                    }
-                    if ($after < 0 || $after > $cap) {
-                        throw new DomainException('Baki Tabung mesti dalam had kelayakan tahunan disahkan.');
-                    }
-                    $sourceBalance = (int) DB::table('leave_ledger_entries')->where('tabung_account_id', $tabung->id)
-                        ->where('source_year', $row->source_year)->sum('signed_half_day_units');
-                    $sourceHold = $this->totals->pendingTabungBySource((int) $tabung->id)[(int) $row->source_year] ?? 0;
-                    if ($row->signed_units < 0 && $sourceBalance + (int) $row->signed_units < $sourceHold) {
-                        throw new DomainException('Pengurangan melebihi baki tahun sumber Tabung yang bebas.');
-                    }
-                    // Historical source changes require the dedicated carry/expiry contract.
-                    if ($row->signed_units > 0 && (int) $row->source_year !== (int) $row->leave_year) {
-                        throw new DomainException('Kredit Tabung tahun sumber lampau memerlukan proses rekonsiliasi khusus.');
-                    }
-                }
+                [$before, $after] = $this->validatePosting($employee, $annual, $tabung, $row, $historical);
                 $key = 'adjustment:'.$id;
                 $operation = DB::table('leave_balance_operations')->insertGetId([
                     'employee_id' => $employee->id, 'actor_id' => $actor, 'operation_key' => $key,
@@ -182,6 +148,74 @@ class LeaveAdjustmentService
             DB::table('leave_balance_adjustments')->where('id', $id)->update($update);
             $this->audit($actor, $id, strtolower($data['decision']), $data['key']);
         }, 3);
+    }
+
+    /** Same posting rules for preview and actual approval; callers hold the account locks. */
+    private function validatePosting(object $employee, object $annual, object $tabung, object $row, bool $historical): array
+    {
+        $confirmed = DB::table('leave_annual_entitlement_confirmations')->where('annual_account_id', $annual->id)->first();
+        if ($confirmed === null || ! DB::table('leave_ledger_entries')->where('annual_account_id', $annual->id)
+            ->where('kind', 'annual_entitlement_credit')->where('signed_half_day_units', $confirmed->confirmed_half_day_units)->exists()) {
+            throw new DomainException('Kelayakan tahunan perlu disahkan dan dikreditkan.');
+        }
+        [$before, $pending] = $this->snapshot($annual->id, $tabung->id, $row->bucket);
+        if ($before !== (int) $row->prepared_balance || $pending !== (int) $row->prepared_pending) {
+            throw new DomainException('Baki atau tempahan berubah selepas penyediaan. Tolak dan sediakan semula.');
+        }
+        if ($historical && $before < $pending) {
+            throw new DomainException('Defisit tahun tertutup memerlukan semakan khusus HR.');
+        }
+        $after = $before + (int) $row->signed_units;
+        if ($row->signed_units < 0 && $after < $pending) {
+            throw new DomainException('Pengurangan yang menyebabkan kekurangan baki atau mengganggu tempahan memerlukan semakan khusus HR.');
+        }
+        if ($row->bucket === 'TABUNG') {
+            $cap = (new TabungCapacity)->confirmedCapFor((int) $employee->id, (int) $row->leave_year);
+            if ($cap === null) {
+                throw new DomainException('Sahkan kadar tahunan penuh Tabung dahulu.');
+            }
+            if ($after < 0 || $after > $cap) {
+                throw new DomainException('Baki Tabung mesti dalam had kelayakan tahunan disahkan.');
+            }
+            $sourceBalance = (int) DB::table('leave_ledger_entries')->where('tabung_account_id', $tabung->id)
+                ->where('source_year', $row->source_year)->sum('signed_half_day_units');
+            $sourceHold = $this->totals->pendingTabungBySource((int) $tabung->id)[(int) $row->source_year] ?? 0;
+            if ($row->signed_units < 0 && $sourceBalance + (int) $row->signed_units < $sourceHold) {
+                throw new DomainException('Pengurangan melebihi baki tahun sumber Tabung yang bebas.');
+            }
+            // Historical source changes require the dedicated carry/expiry contract.
+            if ($row->signed_units > 0 && (int) $row->source_year !== (int) $row->leave_year) {
+                throw new DomainException('Kredit Tabung tahun sumber lampau memerlukan proses rekonsiliasi khusus.');
+            }
+        }
+        return [$before, $after];
+    }
+
+    /** Internal batch target validation, called inside an authorized transaction. */
+    public function inspectBatchTarget(int $actor, int $employeeId, array $data): array
+    {
+        $employee = DB::table('employees')->where('id', $employeeId)->lockForUpdate()->first();
+        $today = now('Asia/Kuala_Lumpur')->toDateString();
+        $year = (int) now('Asia/Kuala_Lumpur')->year;
+        if ($employee === null || (int) $employee->user_id === $actor || $employee->service_start > $today
+            || ($employee->service_end !== null && $employee->service_end < $today)) {
+            throw new DomainException('Pekerja tidak aktif atau merupakan penyedia sendiri.');
+        }
+        $annual = DB::table('leave_annual_accounts')->where('employee_id', $employeeId)->where('leave_year', $year)->lockForUpdate()->first();
+        $tabung = DB::table('leave_tabung_accounts')->where('employee_id', $employeeId)->lockForUpdate()->first();
+        if ($annual === null || $tabung === null || DB::table('leave_annual_year_closes')->where('annual_account_id', $annual->id)->exists()) {
+            throw new DomainException('Akaun cuti semasa yang terbuka diperlukan.');
+        }
+        [$balance, $pending] = $this->snapshot($annual->id, $tabung->id, $data['bucket']);
+        $row = (object) [
+            'bucket' => $data['bucket'], 'leave_year' => $year, 'signed_units' => (int) $data['units'],
+            'source_year' => $data['bucket'] === 'TABUNG' ? (int) $data['source_year'] : null,
+            'prepared_balance' => $balance, 'prepared_pending' => $pending,
+        ];
+        [, $after] = $this->validatePosting($employee, $annual, $tabung, $row, false);
+
+        return ['employee_id' => $employeeId, 'before' => $balance, 'pending' => $pending, 'after' => $after,
+            'annual_account_id' => (int) $annual->id, 'tabung_account_id' => (int) $tabung->id];
     }
 
     private function snapshot(int $annual, int $tabung, string $bucket): array

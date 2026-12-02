@@ -92,6 +92,9 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class])->prefix('leave
     Route::post('/settlements/{settlement}/evidence', [LeaveSettlementController::class, 'evidence'])->whereNumber('settlement')->middleware('permission:leave.settlement.prepare')->name('leave.annual.settlements.evidence');
     Route::post('/settlements/{settlement}/confirm', [LeaveSettlementController::class, 'confirm'])->whereNumber('settlement')->middleware('permission:leave.settlement.confirm')->name('leave.annual.settlements.confirm');
     Route::get('/adjustments', [AnnualLeaveAdjustmentController::class, 'index'])->name('leave.annual.adjustments');
+    Route::post('/adjustments/batches/preview', [AnnualLeaveAdjustmentController::class, 'previewBatch'])->middleware('permission:leave.adjustment.prepare')->name('leave.annual.adjustments.batches.preview');
+    Route::post('/adjustments/batches', [AnnualLeaveAdjustmentController::class, 'storeBatch'])->middleware('permission:leave.adjustment.prepare')->name('leave.annual.adjustments.batches.store');
+    Route::post('/adjustments/batches/{batch}/decision', [AnnualLeaveAdjustmentController::class, 'decideBatch'])->whereNumber('batch')->middleware('permission:leave.adjustment.decide')->name('leave.annual.adjustments.batches.decide');
     Route::post('/adjustments/special', [AnnualLeaveAdjustmentController::class, 'prepareSpecial'])->middleware('permission:leave.adjustment.prepare')->name('leave.annual.adjustments.special');
     Route::post('/adjustments', [AnnualLeaveAdjustmentController::class, 'store'])->middleware('permission:leave.adjustment.prepare')->name('leave.annual.adjustments.store');
     Route::post('/adjustments/{adjustment}/decision', [AnnualLeaveAdjustmentController::class, 'decide'])->whereNumber('adjustment')->middleware('permission:leave.adjustment.decide')->name('leave.annual.adjustments.decide');
