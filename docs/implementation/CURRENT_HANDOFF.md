@@ -1287,3 +1287,16 @@ Refined the /leave/annual/record page (the record mode in resources/js/pages/lea
 - No route, controller, database, schema, migration, permission or HR policy changes. No tests, CI, database commands, local build or Chromium walkthrough were run. Owner should pull and inspect the page in both themes and at mobile/desktop widths, verify AL/EL and full/half-day field states, and perform a permitted synthetic submission to confirm server validation and the success flow.
 
 Files: resources/js/pages/leave/Operations.vue and docs/implementation/CURRENT_HANDOFF.md.
+
+## MOD-005 — Compact HR-assisted recording form, 2 December 2026
+
+- Reworked the record mode of `resources/js/pages/leave/Operations.vue` into one card. Leave details and HR consent sit side by side at 800 px of form width and stack on narrower screens. Removed the repeated applicant summary and reduced spacing and field guidance. The end date appears for full-day requests. Half-day requests still submit the start date as the end date. Consent and submit share the form footer.
+- The existing payload, endpoint and validation contract are retained. Focused Vue compilation and render checks passed for AL/EL, full-day/AM/PM, date limits, required consent and the inline date error. Tailwind generated the responsive container and invalid-field rules. The full asset build requires `vp`, which was unavailable in this checkout. Chromium reached the sign-in page, so the authenticated form and both themes still need visual review after rebuilding.
+- GitHub `main` and the local starting commit matched at `c74d1c0`. Local Git metadata is read-only in this session, so this patch remains in the working tree pending commit and push.
+
+## MOD-005 — Pelarasan Baki tabs and compact listings, 2 December 2026
+
+- Added horizontal tabs in `resources/js/pages/leave/Adjustments.vue` below the existing Cuti Tahunan navigation. Rekod Pelarasan opens first. The Pelarasan Khas tab contains its records and an expandable preparation form. The Sediakan tab and both preparation forms use the existing `canPrepare` capability.
+- Both lists use compact, horizontally scrollable tables with expandable details and visible server pagination. The decision form still uses each row's `can_decide` capability. Pagination retains the selected listing tab, both page positions and form drafts. Validation errors return to the corresponding form, including reopening the special preparation form.
+- Existing routes, form payloads and permission checks are retained. Focused isolated checks passed for Vue compilation, tab and permission states, pagination parameters, retained drafts, validation recovery, decision visibility and Tailwind rules. `npm run build` could not start because `vp` is unavailable. Authenticated Chromium review remains pending. No database operations or formal tests were run.
+- Local Git metadata is read-only. This patch remains in the working tree pending commit and push.

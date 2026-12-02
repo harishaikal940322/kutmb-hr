@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { ref } from 'vue';
 import AnnualLeaveNavigation, { type AnnualAccess } from './AnnualLeaveNavigation.vue';
 
 type Row = Record<string, string | number | null>;
@@ -41,9 +41,10 @@ function saveReview() {
 }
 const findingLabels: Record<string, string> = { ABSENCE_CONFIRMED: 'Ketidakhadiran disahkan', ABSENCE_NOT_CONFIRMED: 'Ketidakhadiran tidak disahkan', REFERRED: 'Dirujuk untuk tindakan lanjut', NO_ABSENCE_CONFIRMED: 'Disahkan semua sesi AL tidak digunakan', PARTIAL_NON_USE_CONFIRMED: 'Disahkan sebahagian sesi AL tidak digunakan' };
 const form = useForm({ employee: '', leave_type: 'AL', start: '', end: '', session: 'FULL', reason: '', recording_reason: '', consent_reference: '', confirmed_at: '', consent_acknowledged: false, key: '' });
-const selectedEmployee = computed(() => props.employees?.find((item) => String(item.id) === form.employee) ?? null);
 const input = 'block min-h-11 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-ring';
-const textareaInput = input + ' min-h-28 resize-y';
+const recordInput = 'block min-h-10 w-full min-w-0 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive';
+const recordField = 'block min-w-0 space-y-1 text-sm font-medium';
+const recordError = 'block text-xs text-destructive';
 const button = 'inline-flex min-h-10 items-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50';
 function filter() {
     router.get('/leave/annual/' + props.mode, {
@@ -82,14 +83,10 @@ const previewFields = [
     <div class="@container/leave-module mx-auto flex w-full min-w-0 max-w-[100rem] flex-col bg-background text-foreground">
         <div class="grid min-w-0 items-start gap-4 px-3 py-4 sm:px-5 @min-[960px]/leave-module:grid-cols-[14rem_minmax(0,1fr)]">
             <AnnualLeaveNavigation :access="access" :active="mode" />
-            <main class="min-w-0 space-y-5 px-1 py-2">
-                <header v-if="mode === 'record'" class="space-y-2">
-                    <p class="text-xs font-semibold tracking-[0.14em] text-primary uppercase">MOD-005 · PENGURUSAN CUTI</p>
-                    <div class="flex flex-wrap items-center gap-2">
-                        <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{{ titles[mode] }}</h1>
-                        <span class="rounded-full border border-primary/20 bg-primary/5 px-2.5 py-1 text-xs font-semibold text-primary">Akses HR</span>
-                    </div>
-                    <p class="max-w-2xl text-sm leading-6 text-muted-foreground">Rekodkan permohonan bagi pihak staf selepas persetujuan diterima dan pengesahan dibuat oleh staf berkenaan.</p>
+            <main class="min-w-0 px-1 py-2" :class="mode === 'record' ? 'space-y-3' : 'space-y-5'">
+                <header v-if="mode === 'record'">
+                    <h1 class="text-2xl font-semibold tracking-tight">{{ titles[mode] }}</h1>
+                    <p class="mt-1 text-sm text-muted-foreground">Staf yang dipilih ialah pemohon. Pegawai HR merekodkan permohonan selepas staf memberi persetujuan.</p>
                 </header>
                 <header v-else>
                     <p class="text-xs font-semibold text-primary uppercase">Data pembangunan</p>
@@ -132,151 +129,100 @@ const previewFields = [
                         <button :class="button" :disabled="closeForm.processing" type="submit">Sahkan penutupan tahun</button>
                     </form>
                 </template>
-                <form v-else class="max-w-4xl space-y-4" @submit.prevent="submit">
-                    <section class="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/[0.04] p-4 sm:p-5">
-                        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-sm font-bold text-primary">HR</span>
-                        <div class="min-w-0 space-y-1">
-                            <h2 class="text-sm font-semibold">Tanggungjawab pegawai HR</h2>
-                            <p class="text-sm leading-6 text-muted-foreground">Staf yang dipilih kekal sebagai pemohon. Akaun HR direkodkan sebagai pelaksana sahaja. Pastikan persetujuan dan masa pengesahan staf telah diterima sebelum menghantar permohonan.</p>
-                        </div>
-                    </section>
-
-                    <section class="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5" aria-labelledby="record-employee-heading">
-                        <div class="flex items-start gap-3">
-                            <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">1</span>
-                            <div class="min-w-0">
-                                <h2 id="record-employee-heading" class="font-semibold">Maklumat pemohon</h2>
-                                <p class="mt-0.5 text-sm text-muted-foreground">Pilih staf yang telah memberikan persetujuan untuk permohonan ini.</p>
-                            </div>
-                        </div>
-                        <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(15rem,0.8fr)] sm:items-end">
-                            <label class="grid gap-1.5 text-sm font-medium">
-                                Pekerja <span class="text-destructive">*</span>
-                                <select v-model="form.employee" required :class="input" :aria-invalid="!!form.errors.employee">
+                <form v-else class="@container/record-form rounded-xl border border-border bg-card" @submit.prevent="submit">
+                    <div class="grid divide-y divide-border @min-[800px]/record-form:grid-cols-2 @min-[800px]/record-form:divide-x @min-[800px]/record-form:divide-y-0">
+                        <section class="min-w-0 space-y-3 p-3 sm:p-4" aria-labelledby="record-leave-heading">
+                            <h2 id="record-leave-heading" class="text-sm font-semibold">Butiran permohonan</h2>
+                            <label :class="recordField">
+                                <span>Pekerja</span>
+                                <select v-model="form.employee" required :class="recordInput" :aria-invalid="!!form.errors.employee">
                                     <option value="">Pilih pekerja</option>
                                     <option v-for="item in employees" :key="item.id" :value="String(item.id)">{{ item.employee_no }} · {{ item.display_name }}</option>
                                 </select>
-                                <span class="text-xs font-normal text-muted-foreground">Hanya staf aktif yang mempunyai pautan akaun dipaparkan.</span>
-                                <span v-if="form.errors.employee" class="text-xs font-medium text-destructive">{{ form.errors.employee }}</span>
+                                <span v-if="form.errors.employee" :class="recordError">{{ form.errors.employee }}</span>
                             </label>
-                            <div v-if="selectedEmployee" class="rounded-lg border border-border bg-muted/30 px-3 py-2.5">
-                                <p class="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Pemohon dipilih</p>
-                                <p class="mt-1 text-sm font-semibold">{{ selectedEmployee.display_name }}</p>
-                                <p class="mt-0.5 font-mono text-xs text-muted-foreground">{{ selectedEmployee.employee_no }}</p>
-                            </div>
-                            <div v-else class="rounded-lg border border-dashed border-border px-3 py-3 text-xs leading-5 text-muted-foreground sm:min-h-[4.5rem]">
-                                Ringkasan staf akan dipaparkan selepas pekerja dipilih.
-                            </div>
-                        </div>
-                    </section>
 
-                    <section class="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5" aria-labelledby="record-leave-heading">
-                        <div class="flex items-start gap-3">
-                            <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">2</span>
-                            <div class="min-w-0">
-                                <h2 id="record-leave-heading" class="font-semibold">Butiran permohonan cuti</h2>
-                                <p class="mt-0.5 text-sm text-muted-foreground">Tetapkan jenis cuti, sesi dan tempoh yang dimohon oleh staf.</p>
+                            <div class="grid items-start gap-x-3 gap-y-2.5 @min-[380px]/record-form:grid-cols-2">
+                                <label :class="recordField">
+                                    <span>Jenis cuti</span>
+                                    <select v-model="form.leave_type" :class="recordInput" :aria-invalid="!!form.errors.leave_type">
+                                        <option value="AL">Cuti Tahunan (AL)</option>
+                                        <option value="EL">Cuti Kecemasan (EL)</option>
+                                    </select>
+                                    <span v-if="form.errors.leave_type" :class="recordError">{{ form.errors.leave_type }}</span>
+                                </label>
+                                <label :class="recordField">
+                                    <span>Sesi cuti</span>
+                                    <select v-model="form.session" :class="recordInput" :aria-invalid="!!form.errors.session">
+                                        <option value="FULL">Sehari penuh</option>
+                                        <option value="AM">Separuh hari · Pagi</option>
+                                        <option value="PM">Separuh hari · Petang</option>
+                                    </select>
+                                    <span v-if="form.errors.session" :class="recordError">{{ form.errors.session }}</span>
+                                </label>
+                                <label :class="recordField">
+                                    <span>{{ form.session === 'FULL' ? 'Tarikh mula' : 'Tarikh cuti' }}</span>
+                                    <input v-model="form.start" type="date" required :min="form.leave_type === 'AL' ? today : undefined" :max="form.leave_type === 'EL' ? today : (currentYear + 1) + '-12-31'" :class="recordInput" :aria-invalid="!!form.errors.start || (form.session !== 'FULL' && !!form.errors.end)" aria-describedby="record-date-hint" />
+                                    <span v-if="form.errors.start" :class="recordError">{{ form.errors.start }}</span>
+                                    <span v-if="form.session !== 'FULL' && form.errors.end" :class="recordError">{{ form.errors.end }}</span>
+                                </label>
+                                <label v-if="form.session === 'FULL'" :class="recordField">
+                                    <span>Tarikh tamat</span>
+                                    <input v-model="form.end" type="date" required :min="form.start" :max="form.leave_type === 'EL' ? today : (currentYear + 1) + '-12-31'" :class="recordInput" :aria-invalid="!!form.errors.end" aria-describedby="record-date-hint" />
+                                    <span v-if="form.errors.end" :class="recordError">{{ form.errors.end }}</span>
+                                </label>
+                                <p id="record-date-hint" class="text-xs text-muted-foreground @min-[380px]/record-form:col-span-2">
+                                    {{ form.leave_type === 'AL' ? 'AL: hari ini hingga akhir tahun hadapan.' : 'EL: hari ini atau tarikh lampau dalam tahun semasa.' }}
+                                </p>
                             </div>
-                        </div>
-                        <div class="grid gap-4 sm:grid-cols-2">
-                            <label class="grid gap-1.5 text-sm font-medium">
-                                Jenis cuti <span class="text-destructive">*</span>
-                                <select v-model="form.leave_type" :class="input">
-                                    <option value="AL">Cuti Tahunan (AL)</option>
-                                    <option value="EL">Cuti Kecemasan (EL)</option>
-                                </select>
-                                <span class="text-xs font-normal text-muted-foreground">AL boleh direkodkan untuk hari ini hingga akhir tahun hadapan. EL terhad kepada hari ini atau tarikh lampau dalam tahun semasa.</span>
-                                <span v-if="form.errors.leave_type" class="text-xs font-medium text-destructive">{{ form.errors.leave_type }}</span>
-                            </label>
-                            <label class="grid gap-1.5 text-sm font-medium">
-                                Sesi cuti <span class="text-destructive">*</span>
-                                <select v-model="form.session" :class="input">
-                                    <option value="FULL">Sehari penuh</option>
-                                    <option value="AM">Separuh hari · Pagi</option>
-                                    <option value="PM">Separuh hari · Petang</option>
-                                </select>
-                                <span class="text-xs font-normal text-muted-foreground">Separuh hari hanya boleh direkodkan untuk satu tarikh.</span>
-                                <span v-if="form.errors.session" class="text-xs font-medium text-destructive">{{ form.errors.session }}</span>
-                            </label>
-                            <label class="grid gap-1.5 text-sm font-medium">
-                                Tarikh mula <span class="text-destructive">*</span>
-                                <input v-model="form.start" type="date" required :min="form.leave_type === 'AL' ? today : undefined" :max="form.leave_type === 'EL' ? today : (currentYear + 1) + '-12-31'" :class="input" :aria-invalid="!!form.errors.start" />
-                                <span v-if="form.errors.start" class="text-xs font-medium text-destructive">{{ form.errors.start }}</span>
-                            </label>
-                            <label class="grid gap-1.5 text-sm font-medium">
-                                Tarikh tamat <span v-if="form.session === 'FULL'" class="text-destructive">*</span>
-                                <input v-model="form.end" type="date" :required="form.session === 'FULL'" :disabled="form.session !== 'FULL'" :min="form.start" :max="form.leave_type === 'EL' ? today : (currentYear + 1) + '-12-31'" :class="[input, form.session !== 'FULL' ? 'cursor-not-allowed bg-muted text-muted-foreground' : '']" :aria-invalid="!!form.errors.end" />
-                                <span class="text-xs font-normal text-muted-foreground">{{ form.session === 'FULL' ? 'Pilih tarikh akhir bagi tempoh cuti.' : 'Tarikh tamat ditetapkan sama dengan tarikh mula untuk sesi separuh hari.' }}</span>
-                                <span v-if="form.errors.end" class="text-xs font-medium text-destructive">{{ form.errors.end }}</span>
-                            </label>
-                        </div>
-                    </section>
+                        </section>
 
-                    <section class="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5" aria-labelledby="record-justification-heading">
-                        <div class="flex items-start gap-3">
-                            <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">3</span>
-                            <div class="min-w-0">
-                                <h2 id="record-justification-heading" class="font-semibold">Alasan &amp; rekod HR</h2>
-                                <p class="mt-0.5 text-sm text-muted-foreground">Asingkan alasan yang diberikan oleh staf daripada sebab tindakan direkodkan oleh HR.</p>
+                        <section class="min-w-0 space-y-3 p-3 sm:p-4" aria-labelledby="record-hr-heading">
+                            <h2 id="record-hr-heading" class="text-sm font-semibold">Rekod HR &amp; persetujuan staf</h2>
+                            <div class="grid items-start gap-x-3 gap-y-2.5 @min-[440px]/record-form:grid-cols-2">
+                                <label :class="recordField">
+                                    <span>Alasan cuti <span v-if="form.leave_type === 'AL'" class="text-xs font-normal text-muted-foreground">(pilihan)</span></span>
+                                    <textarea v-model="form.reason" :required="form.leave_type === 'EL'" rows="2" maxlength="1000" :class="[recordInput, 'resize-y']" :aria-invalid="!!form.errors.reason" />
+                                    <span v-if="form.errors.reason" :class="recordError">{{ form.errors.reason }}</span>
+                                </label>
+                                <label :class="recordField">
+                                    <span>Sebab direkod oleh HR</span>
+                                    <textarea v-model="form.recording_reason" required rows="2" maxlength="1000" :class="[recordInput, 'resize-y']" :aria-invalid="!!form.errors.recording_reason" />
+                                    <span v-if="form.errors.recording_reason" :class="recordError">{{ form.errors.recording_reason }}</span>
+                                </label>
+                                <label :class="recordField">
+                                    <span>Rujukan persetujuan</span>
+                                    <input v-model="form.consent_reference" required maxlength="120" :class="recordInput" :aria-invalid="!!form.errors.consent_reference" aria-describedby="record-consent-hint" placeholder="Contoh: REF-HR-2026-001" />
+                                    <span v-if="form.errors.consent_reference" :class="recordError">{{ form.errors.consent_reference }}</span>
+                                </label>
+                                <label :class="recordField">
+                                    <span>Masa pengesahan (MYT)</span>
+                                    <input v-model="form.confirmed_at" type="datetime-local" required :class="recordInput" :aria-invalid="!!form.errors.confirmed_at" />
+                                    <span v-if="form.errors.confirmed_at" :class="recordError">{{ form.errors.confirmed_at }}</span>
+                                </label>
+                                <p id="record-consent-hint" class="text-xs text-muted-foreground @min-[440px]/record-form:col-span-2">Masukkan rujukan sahaja, tanpa maklumat sulit.</p>
                             </div>
-                        </div>
-                        <div class="grid gap-4 sm:grid-cols-2">
-                            <label class="grid gap-1.5 text-sm font-medium">
-                                Alasan cuti <span v-if="form.leave_type === 'EL'" class="text-destructive">*</span><span v-else class="text-xs font-normal text-muted-foreground">(Pilihan)</span>
-                                <textarea v-model="form.reason" :required="form.leave_type === 'EL'" maxlength="1000" :class="textareaInput" :aria-invalid="!!form.errors.reason" placeholder="Masukkan alasan yang diberikan oleh staf..." />
-                                <span class="text-xs font-normal text-muted-foreground">{{ form.leave_type === 'EL' ? 'Wajib diisi untuk Cuti Kecemasan.' : 'Boleh dikosongkan untuk Cuti Tahunan.' }}</span>
-                                <span v-if="form.errors.reason" class="text-xs font-medium text-destructive">{{ form.errors.reason }}</span>
-                            </label>
-                            <label class="grid gap-1.5 text-sm font-medium">
-                                Sebab rekod oleh HR <span class="text-destructive">*</span>
-                                <textarea v-model="form.recording_reason" required maxlength="1000" :class="textareaInput" :aria-invalid="!!form.errors.recording_reason" placeholder="Nyatakan sebab permohonan direkodkan oleh HR..." />
-                                <span class="text-xs font-normal text-muted-foreground">Catatan dalaman tentang tindakan merekod bagi pihak staf.</span>
-                                <span v-if="form.errors.recording_reason" class="text-xs font-medium text-destructive">{{ form.errors.recording_reason }}</span>
-                            </label>
-                        </div>
-                        <div class="grid gap-4 sm:grid-cols-2">
-                            <label class="grid gap-1.5 text-sm font-medium">
-                                Rujukan bukti persetujuan <span class="text-destructive">*</span>
-                                <input v-model="form.consent_reference" required maxlength="120" :class="input" :aria-invalid="!!form.errors.consent_reference" placeholder="Contoh: REF-HR-2026-001" />
-                                <span class="text-xs font-normal text-muted-foreground">Masukkan rujukan sahaja, bukan kandungan sulit atau maklumat peribadi berlebihan.</span>
-                                <span v-if="form.errors.consent_reference" class="text-xs font-medium text-destructive">{{ form.errors.consent_reference }}</span>
-                            </label>
-                            <label class="grid gap-1.5 text-sm font-medium">
-                                Masa pengesahan staf <span class="text-destructive">*</span>
-                                <input v-model="form.confirmed_at" type="datetime-local" required :class="input" :aria-invalid="!!form.errors.confirmed_at" />
-                                <span class="text-xs font-normal text-muted-foreground">Gunakan waktu Malaysia (UTC+08:00) ketika staf mengesahkan persetujuan.</span>
-                                <span v-if="form.errors.confirmed_at" class="text-xs font-medium text-destructive">{{ form.errors.confirmed_at }}</span>
-                            </label>
-                        </div>
-                    </section>
-
-                    <section class="space-y-4 rounded-xl border border-border bg-muted/20 p-4 sm:p-5" aria-labelledby="record-confirm-heading">
-                        <div class="flex items-start gap-3">
-                            <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">4</span>
-                            <div class="min-w-0">
-                                <h2 id="record-confirm-heading" class="font-semibold">Pengesahan sebelum hantar</h2>
-                                <p class="mt-0.5 text-sm text-muted-foreground">Semak semula maklumat dan sahkan bahawa persetujuan staf telah diterima.</p>
-                            </div>
-                        </div>
-                        <label class="flex items-start gap-3 rounded-lg border border-border bg-card p-4 text-sm leading-6">
-                            <input v-model="form.consent_acknowledged" type="checkbox" required class="mt-1 size-4 shrink-0 accent-primary" />
-                            <span>Saya mengesahkan bahawa persetujuan staf telah diterima sebelum permohonan ini direkodkan dan dihantar untuk proses kelulusan.</span>
-                        </label>
-                        <span v-if="form.errors.consent_acknowledged" class="block text-xs font-medium text-destructive">{{ form.errors.consent_acknowledged }}</span>
-                    </section>
-
-                    <div v-if="Object.keys(form.errors).length" role="alert" class="rounded-lg border border-destructive/30 bg-destructive/5 p-4">
-                        <p class="text-sm font-semibold text-destructive">Permohonan belum dapat dihantar.</p>
-                        <p class="mt-1 text-sm text-muted-foreground">Sila semak mesej ralat pada ruangan yang ditandakan dan lengkapkan maklumat yang diperlukan.</p>
-                        <p v-if="form.errors.key" class="mt-2 text-sm text-destructive">{{ form.errors.key }}</p>
+                        </section>
                     </div>
-                    <p v-if="success" role="status" class="rounded-lg border border-emerald-600/20 bg-emerald-600/5 p-3 text-sm font-medium text-emerald-700 dark:text-emerald-300">Permohonan berjaya direkodkan dan dihantar untuk proses kelulusan.</p>
 
-                    <footer class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 shadow-sm">
-                        <p class="max-w-lg text-xs leading-5 text-muted-foreground">Permohonan akan dihantar menggunakan identiti staf yang dipilih. Pastikan semua maklumat dan bukti persetujuan telah disemak.</p>
-                        <button type="submit" :class="button" :disabled="form.processing">
-                            {{ form.processing ? 'Menghantar permohonan…' : 'Hantar permohonan staf' }}
-                        </button>
+                    <footer class="space-y-2.5 border-t border-border px-3 py-2.5 sm:px-4">
+                        <div v-if="Object.keys(form.errors).length" role="alert" class="rounded-md bg-destructive/5 px-2.5 py-2 text-sm text-destructive">
+                            <p>Semak ralat pada ruangan yang ditandakan.</p>
+                            <p v-if="form.errors.key">{{ form.errors.key }}</p>
+                        </div>
+                        <p v-if="success" role="status" class="text-sm font-medium text-emerald-700 dark:text-emerald-300">Permohonan berjaya direkodkan dan dihantar untuk proses kelulusan.</p>
+                        <div class="flex flex-col gap-2.5 @min-[520px]/record-form:flex-row @min-[520px]/record-form:items-center">
+                            <div class="flex-1">
+                                <label class="flex w-fit items-start gap-2 py-1 text-sm">
+                                    <input v-model="form.consent_acknowledged" type="checkbox" required class="mt-0.5 size-4 shrink-0 rounded accent-primary focus-visible:ring-2 focus-visible:ring-ring" :aria-invalid="!!form.errors.consent_acknowledged" />
+                                    <span>Saya mengesahkan staf telah memberi persetujuan untuk permohonan ini.</span>
+                                </label>
+                                <p v-if="form.errors.consent_acknowledged" :class="recordError">{{ form.errors.consent_acknowledged }}</p>
+                            </div>
+                            <button type="submit" :class="[button, 'shrink-0 justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring']" :disabled="form.processing">
+                                {{ form.processing ? 'Menghantar permohonan…' : 'Hantar permohonan staf' }}
+                            </button>
+                        </div>
                     </footer>
                 </form>
             </main>
