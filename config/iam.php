@@ -228,6 +228,10 @@ return [
                 'label' => 'Cuti Tahunan', 'href' => '/leave/annual', 'icon' => 'calendar',
                 'permission' => 'iam.rbac.manage', 'editable' => false,
             ],
+            'leave.annual.year-end' => [
+                'label' => 'Cuti Tahunan — Tutup Tahun & Kredit Tahunan', 'href' => '/leave/annual/year-end', 'icon' => 'calendar',
+                'permission' => 'leave.year-end.preview', 'editable' => false,
+            ],
             'employees.self' => [
                 'label' => 'Profil Pekerja Saya', 'href' => '/employee-profile', 'icon' => 'user',
                 'permission' => 'hr.profile.self.view', 'editable' => false,

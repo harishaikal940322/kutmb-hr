@@ -18,7 +18,7 @@ const props = defineProps<{
     closeEligibility?: { can_post: boolean; reason: string | null; snapshot: { annual: number; pending: number; tabung: number; transfer: number } | null } | null;
 }>();
 defineOptions({ layout: { breadcrumbs: [{ title: 'Cuti Tahunan', href: '/leave/annual' }] } });
-const titles = { ledger: 'Baki & transaksi saya', reports: 'Laporan & semakan HR', 'year-end': 'Pratonton tutup tahun', record: 'Rekod bagi pihak staf' };
+const titles = { ledger: 'Baki & transaksi saya', reports: 'Laporan & semakan HR', 'year-end': 'Tutup tahun & kredit tahunan', record: 'Rekod bagi pihak staf' };
 const year = ref(props.year);
 const deficitsOnly = ref(props.deficitsOnly ?? false);
 const employee = ref<number | ''>(props.selectedEmployee ?? '');

@@ -29,7 +29,7 @@ const catalog = {
     adjustments: { label: 'Pelarasan baki', icon: SlidersHorizontal, href: '/leave/annual/adjustments' },
     ledger: { label: 'Baki & transaksi saya', icon: FileText, href: '/leave/annual/ledger' },
     reports: { label: 'Laporan & semakan HR', icon: ListChecks, href: '/leave/annual/reports' },
-    'year-end': { label: 'Tutup tahun', icon: CalendarDays, href: '/leave/annual/year-end' },
+    'year-end': { label: 'Tutup tahun & kredit tahunan', icon: CalendarDays, href: '/leave/annual/year-end' },
     record: { label: 'Rekod bagi pihak staf', icon: ClipboardList, href: '/leave/annual/record' },
     apply: { label: 'Mohon cuti', icon: ClipboardList, href: '/leave/annual?view=workflow&section=apply' },
     requests: { label: 'Permohonan saya', icon: FileText, href: '/leave/annual?view=workflow&section=requests' },
