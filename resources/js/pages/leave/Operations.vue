@@ -31,11 +31,11 @@ const closeNotice = ref('');
 const yearEndTab = ref<'status' | 'preview'>(props.selectedEmployee ? 'preview' : 'status');
 const recoveryPanel = ref<HTMLElement | null>(null);
 const yearEndBusy = computed(() => recoveryForm.processing || closeForm.processing);
-const yearOptions = computed(() => {
-    const values = Array.from({ length: 5 }, (_, i) => props.currentYear + 1 - i);
-    if (!values.includes(props.year)) values.push(props.year);
-    return values.sort((a, b) => b - a);
-});
+const yearOptions = computed(() => Array.from({ length: props.currentYear + 2 - 1900 }, (_, i) => props.currentYear + 1 - i));
+const yearEndTabs = [
+    { key: 'status', label: 'Status pemprosesan', icon: CalendarClock },
+    { key: 'preview', label: 'Pratonton & pindahan manual', icon: ClipboardCheck },
+] as const;
 const statusMetrics = computed(() => [
     { label: 'Pekerja', value: props.transitions?.total ?? 0, style: 'text-foreground' },
     { label: 'Selesai', value: props.transitionCounts?.SUCCESS ?? 0, style: 'text-emerald-600 dark:text-emerald-400' },
@@ -60,7 +60,7 @@ async function openRecovery(target: { id: number; name: string } | 'all') {
     recoveryForm.scope = target === 'all' ? 'all' : 'employee';
     recoveryForm.employee = target === 'all' ? null : target.id;
     await nextTick();
-    recoveryPanel.value?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    recoveryPanel.value?.scrollIntoView({ block: 'nearest', behavior: 'auto' });
     recoveryPanel.value?.focus();
 }
 function submitRecovery() {
@@ -203,7 +203,7 @@ const previewFields = [
                         </div>
                     </section>
                     <nav class="flex flex-wrap gap-1 border-b border-border" aria-label="Bahagian tutup tahun">
-                        <button v-for="tab in [{ key: 'status' as const, label: 'Status pemprosesan', icon: CalendarClock }, { key: 'preview' as const, label: 'Pratonton & pindahan manual', icon: ClipboardCheck }]" :key="tab.key" type="button" class="inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" :class="yearEndTab === tab.key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'" :aria-pressed="yearEndTab === tab.key" :disabled="yearEndBusy" @click="yearEndTab = tab.key"><component :is="tab.icon" class="size-4" aria-hidden="true" />{{ tab.label }}</button>
+                        <button v-for="tab in yearEndTabs" :key="tab.key" type="button" class="inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" :class="yearEndTab === tab.key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'" :aria-pressed="yearEndTab === tab.key" :disabled="yearEndBusy" @click="yearEndTab = tab.key"><component :is="tab.icon" class="size-4" aria-hidden="true" />{{ tab.label }}</button>
                     </nav>
                     <template v-if="yearEndTab === 'status' && transitions">
                         <div class="grid grid-cols-2 gap-2 @min-[650px]/leave-module:grid-cols-5">
