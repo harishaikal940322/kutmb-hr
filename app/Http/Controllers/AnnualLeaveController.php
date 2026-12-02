@@ -7,6 +7,7 @@ use App\Services\Leave\AnnualEntitlementCreditService;
 use App\Services\Leave\AnnualEntitlementRateResolver;
 use App\Services\Leave\BalanceProjection;
 use App\Services\Leave\LedgerPostedTotals;
+use App\Services\Leave\NewHireEntitlementEligibility;
 use App\Services\Leave\TabungCapacity;
 use DomainException;
 use Illuminate\Http\JsonResponse;
@@ -85,7 +86,7 @@ class AnnualLeaveController extends Controller
                     ->on('confirmation.leave_year', '=', 'annual.leave_year');
             })
             ->whereIn('annual.employee_id', $ids)->where('annual.leave_year', $year)
-            ->select(['annual.employee_id', 'confirmation.confirmed_half_day_units', 'confirmation.created_at as confirmed_at'])
+            ->select(['annual.employee_id', 'confirmation.id as confirmation_id', 'confirmation.leave_year', 'confirmation.confirmed_half_day_units', 'confirmation.eligibility_effective_on', 'confirmation.prorata_annual_units', 'confirmation.created_at as confirmed_at'])
             ->selectRaw("EXISTS (SELECT 1 FROM leave_ledger_entries AS entry WHERE entry.annual_account_id = annual.id AND entry.kind = 'annual_entitlement_credit' AND entry.signed_half_day_units = confirmation.confirmed_half_day_units) AS credited")
             ->get()->keyBy('employee_id');
 
@@ -109,6 +110,22 @@ class AnnualLeaveController extends Controller
                 $rateAssignment->count() === 1 ? $rateAssignment->first()->category_code : null, $rateDate);
 
             $capRate = $capacity->confirmedRateFor((int) $employee->id, (int) substr($rateDate, 0, 4));
+            $creditReason = null;
+            $newHire = $employee->service_start > sprintf('%04d-01-01', (int) substr($rateDate, 0, 4))
+                && substr($employee->service_start, 0, 4) === substr($rateDate, 0, 4);
+            if ($account?->credited) {
+                $creditReason = 'Kelayakan telah dikreditkan.';
+            } elseif ($units === null) {
+                $creditReason = 'Sahkan kelayakan dahulu.';
+            } elseif ($newHire || $account?->eligibility_effective_on !== null) {
+                try {
+                    app(NewHireEntitlementEligibility::class)->assertDue($employee, $account, $today);
+                } catch (DomainException $e) {
+                    $creditReason = $e->getMessage();
+                }
+            } elseif ($today !== substr($rateDate, 0, 4).'-01-01') {
+                $creditReason = 'Gunakan Tutup Tahun & Kredit Tahunan untuk pemulihan selepas 1 Januari.';
+            }
 
             return [
                 'id' => (int) $employee->id,
@@ -124,6 +141,10 @@ class AnnualLeaveController extends Controller
                 'confirmed_half_day_units' => $units === null ? null : (int) $units,
                 'entitlement_status' => $account === null ? 'NO_ACCOUNT' : ($units === null ? 'UNCONFIRMED' : ($account->credited ? 'CREDITED' : 'CONFIRMED')),
                 'confirmed_at' => $units === null ? null : $account->confirmed_at,
+                'new_hire' => $newHire,
+                'eligibility_effective_on' => $account?->eligibility_effective_on,
+                'prorata_annual_units' => $account?->prorata_annual_units,
+                'credit_disabled_reason' => $creditReason,
                 'rate_suggestion' => $rate,
                 'tabung_cap_effective_from' => $capRate?->effective_from,
                 'tabung_capacity' => $capacity->snapshot($capRate === null ? null : (int) $capRate->annual_rate_units,
@@ -137,7 +158,7 @@ class AnnualLeaveController extends Controller
             'currentYear' => $currentYear,
             'asOf' => $today,
             'access' => $access,
-            'canCreditEntitlement' => $today === sprintf('%04d-01-01', $year) && $user->can('leave.entitlement.credit'),
+            'canCreditEntitlement' => $user->can('leave.entitlement.credit'),
             'canConfirmEntitlement' => $year >= $currentYear && $user->can('leave.entitlement.confirm'),
             'canManageEmployees' => $user->can('hr.employees.view'),
         ]);
@@ -189,16 +210,19 @@ class AnnualLeaveController extends Controller
     public function credit(Request $request, int $employee, AnnualEntitlementCreditService $entitlements): RedirectResponse
     {
         $today = now('Asia/Kuala_Lumpur');
-        if ($today->format('m-d') !== '01-01') {
-            throw ValidationException::withMessages(['credit' => 'Kelayakan hanya boleh dikreditkan pada 1 Januari.']);
-        }
-
-        $confirmationId = DB::table('leave_annual_entitlement_confirmations')
-            ->where('employee_id', $employee)->where('leave_year', (int) $today->format('Y'))->value('id');
-        abort_if($confirmationId === null, 404);
+        $data = $request->validate(['year' => ['required', 'integer', 'in:'.$today->year]]);
+        $confirmation = DB::table('leave_annual_entitlement_confirmations')
+            ->where('employee_id', $employee)->where('leave_year', $data['year'])->first();
+        abort_if($confirmation === null, 404);
 
         try {
-            $entitlements->creditConfirmedEntitlementOnJanuaryFirst($request->user()->id, $confirmationId);
+            if ($confirmation->eligibility_effective_on !== null) {
+                $entitlements->creditNewHire($request->user()->id, (int) $confirmation->id);
+            } elseif ($today->format('m-d') === '01-01') {
+                $entitlements->creditConfirmedEntitlementOnJanuaryFirst($request->user()->id, (int) $confirmation->id);
+            } else {
+                throw new DomainException('Gunakan pemulihan tutup tahun atau pengesahan prorata berstruktur.');
+            }
         } catch (DomainException $exception) {
             throw ValidationException::withMessages(['credit' => $exception->getMessage()]);
         }
@@ -213,6 +237,7 @@ class AnnualLeaveController extends Controller
             'year' => ['required', 'integer', 'min:'.$currentYear, 'max:'.($currentYear + 1)],
             'units' => ['required', 'integer', 'min:1'],
             'annual_units' => ['nullable', 'integer', 'min:1', 'max:100000'],
+            'eligibility_effective_on' => ['nullable', 'date_format:Y-m-d'],
             'reference' => ['required', 'string', 'max:120'],
             'key' => ['required', 'uuid'],
         ]);
@@ -228,6 +253,13 @@ class AnnualLeaveController extends Controller
                         throw new DomainException('Pratonton tidak lagi sepadan atau memerlukan semakan HR. Kira semula sebelum pengesahan.');
                     }
                 }
+                $isNewHire = $record->service_start > sprintf('%04d-01-01', $year) && substr($record->service_start, 0, 4) === (string) $year;
+                if ($isNewHire && (! isset($data['eligibility_effective_on'], $data['annual_units']))) {
+                    throw new DomainException('Kelayakan pekerja baharu memerlukan pratonton prorata dan tarikh kuat kuasa yang disahkan HR.');
+                }
+                if (! $isNewHire && isset($data['eligibility_effective_on'])) {
+                    throw new DomainException('Tarikh kelayakan ini hanya untuk pekerja baharu pertengahan tahun.');
+                }
                 $accounts = DB::table('leave_annual_accounts');
                 $annualId = (clone $accounts)->where('employee_id', $employee)->where('leave_year', $year)->value('id')
                     ?? $accounts->insertGetId(['employee_id' => $employee, 'leave_year' => $year]);
@@ -236,7 +268,8 @@ class AnnualLeaveController extends Controller
                     $tabung->insert(['employee_id' => $employee]);
                 }
 
-                $entitlements->confirmAnnualEntitlement($actor, $annualId, (int) $data['units'], $data['reference'], $data['key']);
+                $entitlements->confirmAnnualEntitlement($actor, $annualId, (int) $data['units'], $data['reference'], $data['key'],
+                    $data['eligibility_effective_on'] ?? null, $isNewHire ? (int) $data['annual_units'] : null);
             }, 3);
         } catch (DomainException $exception) {
             throw ValidationException::withMessages(['units' => $exception->getMessage()]);

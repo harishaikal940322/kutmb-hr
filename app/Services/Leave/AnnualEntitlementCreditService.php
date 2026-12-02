@@ -13,7 +13,7 @@ use RuntimeException;
 class AnnualEntitlementCreditService
 {
     /** @return array{confirmation_id:int,annual_account_id:int,leave_year:int,confirmed_half_day_units:int,replayed:bool} */
-    public function confirmAnnualEntitlement(int $actorId, int $annualAccountId, int $confirmedHalfDayUnits, string $confirmationReference, string $confirmationKey): array
+    public function confirmAnnualEntitlement(int $actorId, int $annualAccountId, int $confirmedHalfDayUnits, string $confirmationReference, string $confirmationKey, ?string $eligibilityOn = null, ?int $prorataAnnualUnits = null): array
     {
         $this->assertLocal();
         $confirmationReference = trim($confirmationReference);
@@ -22,18 +22,28 @@ class AnnualEntitlementCreditService
             throw new DomainException('An explicit positive HR-confirmed entitlement, source reference and idempotency key are required.');
         }
 
-        return DB::transaction(function () use ($actorId, $annualAccountId, $confirmedHalfDayUnits, $confirmationReference, $confirmationKey): array {
+        return DB::transaction(function () use ($actorId, $annualAccountId, $confirmedHalfDayUnits, $confirmationReference, $confirmationKey, $eligibilityOn, $prorataAnnualUnits): array {
             $candidate = DB::table('leave_annual_accounts')->where('id', $annualAccountId)->first(['employee_id', 'leave_year']);
             if ($candidate === null) {
                 throw new DomainException('The Annual Leave account does not exist.');
             }
-            $employee = DB::table('employees')->where('id', $candidate->employee_id)->lockForUpdate()->first(['id']);
+            $employee = DB::table('employees')->where('id', $candidate->employee_id)->lockForUpdate()->first();
             $annual = DB::table('leave_annual_accounts')->where('id', $annualAccountId)->lockForUpdate()->first();
             if ($employee === null || $annual === null || (int) $annual->employee_id !== (int) $employee->id
                 || (int) $annual->leave_year < (int) now('Asia/Kuala_Lumpur')->format('Y')) {
                 throw new DomainException('A current or future Annual Leave account is required for entitlement confirmation.');
             }
             $this->assertAuthorizedActor($actorId, 'leave.entitlement.confirm');
+            if (($eligibilityOn === null) !== ($prorataAnnualUnits === null)) {
+                throw new DomainException('Tarikh kelayakan dan kadar penuh prorata mesti disahkan bersama.');
+            }
+            if ($eligibilityOn !== null) {
+                $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $eligibilityOn);
+                if ($parsed === false || $parsed->format('Y-m-d') !== $eligibilityOn || (int) $employee->user_id === $actorId) {
+                    throw new DomainException('Tarikh kelayakan tidak sah atau pengesahan akaun sendiri.');
+                }
+                app(NewHireEntitlementEligibility::class)->assertConfirmation($employee, (int) $annual->leave_year, $confirmedHalfDayUnits, $prorataAnnualUnits, $eligibilityOn);
+            }
 
             $payloadHash = $this->hash([
                 'actor_id' => $actorId,
@@ -42,13 +52,16 @@ class AnnualEntitlementCreditService
                 'confirmed_half_day_units' => $confirmedHalfDayUnits,
                 'employee_id' => (int) $employee->id,
                 'leave_year' => (int) $annual->leave_year,
+                ...($eligibilityOn === null ? [] : ['eligibility_effective_on' => $eligibilityOn, 'prorata_annual_units' => $prorataAnnualUnits]),
             ]);
             $existing = DB::table('leave_annual_entitlement_confirmations')->where('confirmation_key', $confirmationKey)->lockForUpdate()->first();
             if ($existing !== null) {
                 if ((int) $existing->annual_account_id !== $annualAccountId || (int) $existing->employee_id !== (int) $employee->id
                     || (int) $existing->leave_year !== (int) $annual->leave_year || (int) $existing->confirmed_by !== $actorId
                     || (int) $existing->confirmed_half_day_units !== $confirmedHalfDayUnits
-                    || $existing->confirmation_reference !== $confirmationReference || ! hash_equals($existing->payload_hash, $payloadHash)) {
+                    || $existing->confirmation_reference !== $confirmationReference || ! hash_equals($existing->payload_hash, $payloadHash)
+                    || $existing->eligibility_effective_on !== $eligibilityOn
+                    || ($existing->prorata_annual_units === null ? null : (int) $existing->prorata_annual_units) !== $prorataAnnualUnits) {
                     throw new DomainException('The entitlement confirmation key was already used for different input.');
                 }
 
@@ -70,6 +83,7 @@ class AnnualEntitlementCreditService
                 'leave_year' => $annual->leave_year,
                 'confirmed_half_day_units' => $confirmedHalfDayUnits,
                 'confirmation_reference' => $confirmationReference,
+                'eligibility_effective_on' => $eligibilityOn, 'prorata_annual_units' => $prorataAnnualUnits,
                 'confirmed_by' => $actorId,
                 'confirmation_key' => $confirmationKey,
                 'payload_hash' => $payloadHash,
@@ -112,20 +126,32 @@ class AnnualEntitlementCreditService
         return $this->postConfirmedEntitlement($actorId, $confirmationId, false, $source);
     }
 
-    private function postConfirmedEntitlement(int $actorId, int $confirmationId, bool $fixture, ?string $transitionSource = null): array
+    public function creditNewHire(int $actorId, int $confirmationId, bool $scheduled = false): array
+    {
+        YearTransitionAuthority::assertDevelopment();
+        if ($scheduled) {
+            YearTransitionAuthority::assertActor($actorId, 'annual_year_transition');
+        } elseif ((int) \Illuminate\Support\Facades\Auth::id() !== $actorId) {
+            throw new DomainException('Sesi pegawai HR diperlukan.');
+        }
+
+        return $this->postConfirmedEntitlement($actorId, $confirmationId, false, null, $scheduled ? 'new_hire_scheduler' : 'new_hire_manual');
+    }
+
+    private function postConfirmedEntitlement(int $actorId, int $confirmationId, bool $fixture, ?string $transitionSource = null, ?string $newHireSource = null): array
     {
         $this->assertLocal();
         if ($actorId < 1 || $confirmationId < 1) {
             throw new DomainException('An authorized actor and confirmed annual entitlement are required.');
         }
 
-        return DB::transaction(function () use ($actorId, $confirmationId, $fixture, $transitionSource): array {
+        return DB::transaction(function () use ($actorId, $confirmationId, $fixture, $transitionSource, $newHireSource): array {
             $candidate = DB::table('leave_annual_entitlement_confirmations')->where('id', $confirmationId)
                 ->first(['annual_account_id', 'employee_id', 'leave_year']);
             if ($candidate === null) {
                 throw new DomainException('The confirmed annual entitlement does not exist.');
             }
-            $employee = DB::table('employees')->where('id', $candidate->employee_id)->lockForUpdate()->first(['id']);
+            $employee = DB::table('employees')->where('id', $candidate->employee_id)->lockForUpdate()->first();
             $annual = DB::table('leave_annual_accounts')->where('id', $candidate->annual_account_id)->lockForUpdate()->first();
             $confirmation = DB::table('leave_annual_entitlement_confirmations')->where('id', $confirmationId)->lockForUpdate()->first();
             if ($employee === null || $annual === null || $confirmation === null
@@ -136,8 +162,15 @@ class AnnualEntitlementCreditService
                 throw new DomainException('The confirmed entitlement and annual account scope are inconsistent.');
             }
             $this->assertAuthorizedActor($actorId, 'leave.entitlement.credit');
-            if ($transitionSource !== null && DB::table('employees')->where('id', $employee->id)->where('user_id', $actorId)->exists()) {
+            if (($transitionSource !== null || $newHireSource !== null) && (int) $employee->user_id === $actorId) {
                 throw new DomainException('Pemulihan baki sendiri tidak dibenarkan.');
+            }
+
+            if ($confirmation->eligibility_effective_on !== null && $newHireSource === null) {
+                throw new DomainException('Gunakan kredit prorata pekerja baharu mengikut tarikh kelayakan disahkan.');
+            }
+            if ($newHireSource !== null && ($confirmation->eligibility_effective_on === null || $confirmation->prorata_annual_units === null)) {
+                throw new DomainException('Rekod kelayakan prorata berstruktur diperlukan.');
             }
 
             if ($fixture) {
@@ -163,19 +196,22 @@ class AnnualEntitlementCreditService
             }
 
             $operationKey = 'annual-credit:'.$annual->id.':'.$annual->leave_year;
-            $payloadHash = $this->hash([
+            $payload = [
                 'actor_id' => $actorId,
                 'annual_account_id' => (int) $annual->id,
                 'confirmation_id' => $confirmationId,
                 'confirmed_half_day_units' => (int) $confirmation->confirmed_half_day_units,
                 'employee_id' => (int) $employee->id,
                 'leave_year' => (int) $annual->leave_year,
-            ]);
+            ];
+            $payloadHash = $this->hash($payload);
             $existingOperation = DB::table('leave_balance_operations')->where('operation_key', $operationKey)->lockForUpdate()->first();
             if ($existingOperation !== null) {
-                if ((int) $existingOperation->employee_id !== (int) $employee->id || (int) $existingOperation->actor_id !== $actorId
+                $replayHash = $newHireSource === null ? $payloadHash : $this->hash([...$payload, 'actor_id' => (int) $existingOperation->actor_id]);
+                if ((int) $existingOperation->employee_id !== (int) $employee->id
+                    || ($newHireSource === null && (int) $existingOperation->actor_id !== $actorId)
                     || $existingOperation->operation_type !== 'ANNUAL_CREDIT'
-                    || ! hash_equals($existingOperation->payload_hash, $payloadHash)) {
+                    || ! hash_equals($existingOperation->payload_hash, $replayHash)) {
                     throw new DomainException('The annual credit operation key was already used for a different payload.');
                 }
                 $existingEntry = DB::table('leave_ledger_entries')->where('balance_operation_id', $existingOperation->id)
@@ -200,7 +236,12 @@ class AnnualEntitlementCreditService
             if ($transitionSource !== null && (int) $annual->leave_year !== (int) substr($today, 0, 4)) {
                 throw new DomainException('Automatic recovery is limited to the current receiving year.');
             }
-            if ($transitionSource === null && ! $fixture && $today !== sprintf('%04d-01-01', (int) $annual->leave_year)) {
+            if ($newHireSource !== null) {
+                app(NewHireEntitlementEligibility::class)->assertDue($employee, $confirmation, $today);
+            } elseif (! $fixture && $employee->service_start > $today) {
+                throw new DomainException('Perkhidmatan belum bermula.');
+            }
+            if ($newHireSource === null && $transitionSource === null && ! $fixture && $today !== sprintf('%04d-01-01', (int) $annual->leave_year)) {
                 throw new DomainException('An annual entitlement can be credited only on January 1; missed-job recovery is not configured.');
             }
 
@@ -248,7 +289,7 @@ class AnnualEntitlementCreditService
                 DB::table('leave_annual_commitments')->where('id', $commitment->id)->update([
                     'status' => 'SETTLED', 'settled_ledger_entry_id' => $usageId, 'resolved_at' => now(),
                 ]);
-                $this->audit('hr.leave.future_commitment_settled', (int) $annual->id, $actorId, 'commitment:'.$commitment->id, $transitionSource);
+                $this->audit('hr.leave.future_commitment_settled', (int) $annual->id, $actorId, 'commitment:'.$commitment->id, $newHireSource ?? $transitionSource);
             }
 
             if ($fixture) {
@@ -259,7 +300,7 @@ class AnnualEntitlementCreditService
                     'metadata' => ['source' => 'development_seeder', 'correlation_id' => $operationKey],
                 ]);
             } else {
-                $this->audit('hr.leave.annual_entitlement_credited', (int) $annual->id, $actorId, $operationKey, $transitionSource);
+                $this->audit('hr.leave.annual_entitlement_credited', (int) $annual->id, $actorId, $operationKey, $newHireSource ?? $transitionSource);
             }
 
             return [
