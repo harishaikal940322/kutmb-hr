@@ -105,23 +105,21 @@ class AnnualEntitlementCreditService
     }
 
     /** Recovery is limited to the current receiving year and the atomic CLI transition. */
-    public function creditForYearTransition(int $actorId, int $confirmationId): array
+    public function creditForYearTransition(int $actorId, int $confirmationId, string $source): array
     {
-        if (! app()->runningInConsole() || ! config('leave_automation.enabled') || DB::transactionLevel() < 1) {
-            throw new DomainException('Automatic credit requires the authorized transition transaction.');
-        }
+        YearTransitionAuthority::assertTransaction($actorId, $source);
 
-        return $this->postConfirmedEntitlement($actorId, $confirmationId, false, true);
+        return $this->postConfirmedEntitlement($actorId, $confirmationId, false, $source);
     }
 
-    private function postConfirmedEntitlement(int $actorId, int $confirmationId, bool $fixture, bool $automatic = false): array
+    private function postConfirmedEntitlement(int $actorId, int $confirmationId, bool $fixture, ?string $transitionSource = null): array
     {
         $this->assertLocal();
         if ($actorId < 1 || $confirmationId < 1) {
             throw new DomainException('An authorized actor and confirmed annual entitlement are required.');
         }
 
-        return DB::transaction(function () use ($actorId, $confirmationId, $fixture, $automatic): array {
+        return DB::transaction(function () use ($actorId, $confirmationId, $fixture, $transitionSource): array {
             $candidate = DB::table('leave_annual_entitlement_confirmations')->where('id', $confirmationId)
                 ->first(['annual_account_id', 'employee_id', 'leave_year']);
             if ($candidate === null) {
@@ -138,6 +136,9 @@ class AnnualEntitlementCreditService
                 throw new DomainException('The confirmed entitlement and annual account scope are inconsistent.');
             }
             $this->assertAuthorizedActor($actorId, 'leave.entitlement.credit');
+            if ($transitionSource !== null && DB::table('employees')->where('id', $employee->id)->where('user_id', $actorId)->exists()) {
+                throw new DomainException('Pemulihan baki sendiri tidak dibenarkan.');
+            }
 
             if ($fixture) {
                 $target = DB::table('employees as employee')->join('users as user', 'user.id', '=', 'employee.user_id')
@@ -196,10 +197,10 @@ class AnnualEntitlementCreditService
             }
 
             $today = now('Asia/Kuala_Lumpur')->toDateString();
-            if ($automatic && (int) $annual->leave_year !== (int) substr($today, 0, 4)) {
+            if ($transitionSource !== null && (int) $annual->leave_year !== (int) substr($today, 0, 4)) {
                 throw new DomainException('Automatic recovery is limited to the current receiving year.');
             }
-            if (! $automatic && ! $fixture && $today !== sprintf('%04d-01-01', (int) $annual->leave_year)) {
+            if ($transitionSource === null && ! $fixture && $today !== sprintf('%04d-01-01', (int) $annual->leave_year)) {
                 throw new DomainException('An annual entitlement can be credited only on January 1; missed-job recovery is not configured.');
             }
 
@@ -247,7 +248,7 @@ class AnnualEntitlementCreditService
                 DB::table('leave_annual_commitments')->where('id', $commitment->id)->update([
                     'status' => 'SETTLED', 'settled_ledger_entry_id' => $usageId, 'resolved_at' => now(),
                 ]);
-                $this->audit('hr.leave.future_commitment_settled', (int) $annual->id, $actorId, 'commitment:'.$commitment->id, $automatic);
+                $this->audit('hr.leave.future_commitment_settled', (int) $annual->id, $actorId, 'commitment:'.$commitment->id, $transitionSource);
             }
 
             if ($fixture) {
@@ -258,7 +259,7 @@ class AnnualEntitlementCreditService
                     'metadata' => ['source' => 'development_seeder', 'correlation_id' => $operationKey],
                 ]);
             } else {
-                $this->audit('hr.leave.annual_entitlement_credited', (int) $annual->id, $actorId, $operationKey, $automatic);
+                $this->audit('hr.leave.annual_entitlement_credited', (int) $annual->id, $actorId, $operationKey, $transitionSource);
             }
 
             return [
@@ -291,7 +292,7 @@ class AnnualEntitlementCreditService
         return hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
     }
 
-    private function audit(string $actionCode, int $annualAccountId, int $actorId, string $correlationId, bool $automatic = false): void
+    private function audit(string $actionCode, int $annualAccountId, int $actorId, string $correlationId, ?string $transitionSource = null): void
     {
         AuditEvent::query()->create([
             'occurred_at' => now(),
@@ -299,7 +300,7 @@ class AnnualEntitlementCreditService
             'action_code' => $actionCode,
             'target_ref' => 'leave_annual_account:'.$annualAccountId,
             'outcome' => 'SUCCESS',
-            'metadata' => ['source' => $automatic ? 'annual_year_transition' : 'annual_entitlement_credit', 'correlation_id' => $correlationId],
+            'metadata' => ['source' => $transitionSource ?? 'annual_entitlement_credit', 'correlation_id' => $correlationId],
         ]);
     }
 

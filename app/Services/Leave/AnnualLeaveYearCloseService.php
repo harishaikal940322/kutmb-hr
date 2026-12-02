@@ -25,20 +25,20 @@ class AnnualLeaveYearCloseService
         }, 3);
     }
 
-    public function close(int $actorId, int $employeeId, int $year, int $cap, array $expected, string $reason, bool $automatic = false): void
+    public function close(int $actorId, int $employeeId, int $year, int $cap, array $expected, string $reason, ?string $transitionSource = null): void
     {
         if (! app()->environment(['local', 'testing'])) {
             throw new DomainException('Year-end posting is available for local development only.');
         }
-        if ($automatic && (! app()->runningInConsole() || ! config('leave_automation.enabled') || DB::transactionLevel() < 1)) {
-            throw new DomainException('Automatic close requires the authorized transition transaction.');
+        if ($transitionSource !== null) {
+            YearTransitionAuthority::assertTransaction($actorId, $transitionSource);
         }
         $reason = trim($reason);
         if ($reason === '') {
             throw new DomainException('Sebab pengesahan diperlukan.');
         }
 
-        DB::transaction(function () use ($actorId, $employeeId, $year, $cap, $expected, $reason, $automatic): void {
+        DB::transaction(function () use ($actorId, $employeeId, $year, $cap, $expected, $reason, $transitionSource): void {
             $employee = DB::table('employees')->where('id', $employeeId)->lockForUpdate()->first();
             $actor = User::query()->whereKey($actorId)->lockForUpdate()->first();
             if ($employee === null || $actor === null || $actor->status !== 'ACTIVE' || $actor->username === null
@@ -57,7 +57,7 @@ class AnnualLeaveYearCloseService
                 throw new DomainException('Tutup tahun sudah direkodkan. Gunakan semakan rekonsiliasi berasingan.');
             }
 
-            $context = $this->lockedContext($employeeId, $year, $cap, $automatic);
+            $context = $this->lockedContext($employeeId, $year, $cap, $transitionSource !== null);
             $snapshot = $context['snapshot'];
             if ($snapshot !== $expected) {
                 throw new DomainException('Baki berubah selepas pratonton. Kira semula sebelum mengesahkan.');
@@ -114,16 +114,14 @@ class AnnualLeaveYearCloseService
             AuditEvent::query()->create([
                 'occurred_at' => now(), 'actor_id' => $actorId, 'action_code' => 'hr.leave.year_close_posted',
                 'target_ref' => 'leave_year_close:'.$id, 'outcome' => 'SUCCESS',
-                'metadata' => ['source' => $automatic ? 'annual_year_transition' : 'annual_year_close', 'correlation_id' => $key],
+                'metadata' => ['source' => $transitionSource ?? 'annual_year_close', 'correlation_id' => $key],
             ]);
         }, 3);
     }
 
-    public function automaticSnapshot(int $employeeId, int $year, int $cap): array
+    public function transitionSnapshot(int $actorId, int $employeeId, int $year, int $cap, string $source): array
     {
-        if (! app()->runningInConsole() || ! config('leave_automation.enabled') || DB::transactionLevel() < 1) {
-            throw new DomainException('Automatic preview requires the authorized transition transaction.');
-        }
+        YearTransitionAuthority::assertTransaction($actorId, $source);
 
         return $this->lockedContext($employeeId, $year, $cap, true)['snapshot'];
     }
