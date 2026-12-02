@@ -257,6 +257,10 @@ class AnnualLeaveOperationsController extends Controller
             ->where(fn ($q) => $q->whereNull('employee.user_id')->orWhere('employee.user_id', '<>', $request->user()->id))
             ->exists();
         $bulkDisabledReason = $recoveryDisabledReason ?? ($hasIncomplete ? null : 'Tiada pekerja belum selesai yang boleh diproses oleh akaun ini.');
+        $transitionCounts = (clone $transitionQuery)
+            ->selectRaw("COALESCE(transition.outcome, 'NOT_RUN') AS outcome, COUNT(*) AS total")
+            ->groupByRaw("COALESCE(transition.outcome, 'NOT_RUN')")->pluck('total', 'outcome')
+            ->map(fn ($count): int => (int) $count)->all();
         $transitions = $transitionQuery->orderBy('employee.display_name')->orderBy('employee.id')
             ->paginate(20, ['employee.id', 'employee.employee_no', 'employee.display_name', 'employee.user_id', 'transition.outcome', 'transition.occurred_at', 'transition.metadata'], 'transition_page')
             ->withQueryString()->through(function ($row) use ($canRecover, $recoveryDisabledReason, $request): array {
@@ -274,7 +278,9 @@ class AnnualLeaveOperationsController extends Controller
 
         return Inertia::render('leave/Operations', [
             'access' => AnnualLeaveWorkflowController::capabilities($request->user()),
-            'transitions' => $transitions, 'receivingYear' => $receivingYear,
+            'transitions' => $transitions, 'transitionCounts' => $transitionCounts,
+            'showManualClose' => $request->user()->can('leave.year-end.post'),
+            'receivingYear' => $receivingYear,
             'showRecovery' => $showRecovery, 'canRecover' => $canRecover,
             'canRecoverAll' => $canRecover && $hasIncomplete, 'bulkRecoveryDisabledReason' => $bulkDisabledReason,
             'recoveryDisabledReason' => $recoveryDisabledReason, 'recoverySummary' => $request->session()->get('leave_year_recovery_summary'),

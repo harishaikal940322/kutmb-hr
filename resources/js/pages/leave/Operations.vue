@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
+import { CalendarClock, ArrowRight, RefreshCw, ClipboardCheck, Info } from '@lucide/vue';
 import CompactTablePagination from '@/components/CompactTablePagination.vue';
 import AnnualLeaveNavigation, { type AnnualAccess } from './AnnualLeaveNavigation.vue';
 
@@ -13,6 +14,7 @@ const props = defineProps<{
     deficitsOnly?: boolean; summary?: Row[]; reviews?: Page; reviewSlots?: Record<string, { id: number; leave_date: string; session_code: string }[]>; accounts?: Page; employees?: { id: number; employee_no: string; display_name: string }[];
     selectedEmployee?: number | null; cap?: number | null; preview?: Record<string, number | string | boolean> | null;
     transitions?: { data: { id: number; employee_no: string; display_name: string; outcome: string; occurred_at: string | null; reason: string | null; source: string | null; can_recover: boolean; recovery_disabled_reason: string | null }[]; current_page: number; per_page: number; total: number };
+    transitionCounts?: Record<string, number>; showManualClose?: boolean;
     receivingYear?: number; automationEnabled?: boolean; automationFirstYear?: number; showRecovery?: boolean; canRecover?: boolean; canRecoverAll?: boolean;
     recoveryDisabledReason?: string | null; bulkRecoveryDisabledReason?: string | null;
     recoverySummary?: { year: number; completed: number; already_completed: number; deferred: number; failed: number; excluded: number } | null;
@@ -26,9 +28,30 @@ const employee = ref<number | ''>(props.selectedEmployee ?? '');
 const success = ref(false);
 const closeForm = useForm({ employee: 0, year: props.year, cap: 0, annual: 0, pending: 0, tabung: 0, transfer: 0, reason: '', acknowledged: false });
 const closeNotice = ref('');
+const yearEndTab = ref<'status' | 'preview'>(props.selectedEmployee ? 'preview' : 'status');
+const recoveryPanel = ref<HTMLElement | null>(null);
+const yearEndBusy = computed(() => recoveryForm.processing || closeForm.processing);
+const yearOptions = computed(() => {
+    const values = Array.from({ length: 5 }, (_, i) => props.currentYear + 1 - i);
+    if (!values.includes(props.year)) values.push(props.year);
+    return values.sort((a, b) => b - a);
+});
+const statusMetrics = computed(() => [
+    { label: 'Pekerja', value: props.transitions?.total ?? 0, style: 'text-foreground' },
+    { label: 'Selesai', value: props.transitionCounts?.SUCCESS ?? 0, style: 'text-emerald-600 dark:text-emerald-400' },
+    { label: 'Belum diproses', value: props.transitionCounts?.NOT_RUN ?? 0, style: 'text-muted-foreground' },
+    { label: 'Ditangguhkan', value: props.transitionCounts?.DEFERRED ?? 0, style: 'text-amber-600 dark:text-amber-400' },
+    { label: 'Gagal', value: props.transitionCounts?.FAILED ?? 0, style: 'text-destructive' },
+]);
+const statusStyles: Record<string, string> = {
+    SUCCESS: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+    DEFERRED: 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
+    FAILED: 'bg-destructive/10 text-destructive',
+    NOT_RUN: 'bg-muted text-muted-foreground',
+};
 const recoveryTarget = ref<{ id: number; name: string } | 'all' | null>(null);
 const recoveryForm = useForm({ receiving_year: props.receivingYear ?? props.currentYear, scope: 'employee', employee: null as number | null, reason: '', acknowledged: false });
-function openRecovery(target: { id: number; name: string } | 'all') {
+async function openRecovery(target: { id: number; name: string } | 'all') {
     if (!props.canRecover || (target === 'all' ? !props.canRecoverAll : !props.transitions?.data.some(row => row.id === target.id && row.can_recover))) return;
     recoveryForm.reset();
     recoveryForm.clearErrors();
@@ -36,10 +59,35 @@ function openRecovery(target: { id: number; name: string } | 'all') {
     recoveryForm.receiving_year = props.receivingYear ?? props.currentYear;
     recoveryForm.scope = target === 'all' ? 'all' : 'employee';
     recoveryForm.employee = target === 'all' ? null : target.id;
+    await nextTick();
+    recoveryPanel.value?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    recoveryPanel.value?.focus();
 }
 function submitRecovery() {
     if (!props.canRecover || recoveryTarget.value === null || recoveryForm.processing) return;
     recoveryForm.post('/leave/annual/year-end/recover', { preserveScroll: true, onSuccess: () => { recoveryTarget.value = null; recoveryForm.reset(); } });
+}
+watch(() => props.year, value => {
+    year.value = value;
+    recoveryTarget.value = null;
+    closeForm.reset();
+    closeForm.clearErrors();
+    closeNotice.value = '';
+});
+watch(() => props.selectedEmployee, value => {
+    employee.value = value ?? '';
+    closeForm.reset();
+    closeForm.clearErrors();
+    closeNotice.value = '';
+});
+function changeYearEndYear() {
+    if (yearEndBusy.value) return;
+    recoveryTarget.value = null;
+    router.get('/leave/annual/year-end', { year: year.value }, { preserveScroll: true, preserveState: true });
+}
+function previewEmployee() {
+    if (!employee.value || yearEndBusy.value) return;
+    router.get('/leave/annual/year-end', { year: props.year, employee: employee.value }, { preserveScroll: true, preserveState: true });
 }
 const transitionLabels: Record<string, string> = { SUCCESS: 'Selesai', DEFERRED: 'Ditangguhkan', FAILED: 'Gagal', NOT_RUN: 'Belum diproses' };
 function transitionPage(page: number) {
@@ -116,14 +164,10 @@ const previewFields = [
                     <p class="text-xs font-semibold text-primary uppercase">Data pembangunan</p>
                     <h1 class="mt-1 text-2xl font-semibold tracking-tight">{{ titles[mode] }}</h1>
                 </header>
-                <form v-if="mode !== 'record'" class="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4" @submit.prevent="filter">
+                <form v-if="mode !== 'record' && mode !== 'year-end'" class="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4" @submit.prevent="filter">
                     <label class="space-y-1 text-sm font-medium">Tahun<input v-model.number="year" type="number" min="1900" :max="currentYear + 1" required :class="input" /></label>
                     <label v-if="mode === 'reports' && year < currentYear" class="flex min-h-10 items-center gap-2 text-sm"><input v-model="deficitsOnly" type="checkbox" class="accent-primary" />Defisit AL dipos sahaja</label>
-                    <template v-if="mode === 'year-end'">
-                        <label class="min-w-48 flex-1 space-y-1 text-sm font-medium">Pekerja<select v-model="employee" required :class="input"><option value="">Pilih pekerja</option><option v-for="item in employees" :key="item.id" :value="item.id">{{ item.employee_no }} · {{ item.display_name }}</option></select></label>
-                        <p class="text-xs text-muted-foreground">Cap diambil daripada kelayakan tahun penerima yang disahkan HR.</p>
-                    </template>
-                    <button :class="button" type="submit">{{ mode === 'year-end' ? 'Kira pratonton' : 'Semak' }}</button>
+                    <button :class="button" type="submit">Semak</button>
                 </form>
                 <template v-if="mode === 'ledger'">
                     <p class="text-sm text-muted-foreground">{{ employeeName }} · AL tahun dipilih; Tabung ialah lejar berterusan semua tahun.</p>
@@ -136,55 +180,111 @@ const previewFields = [
                     <section class="overflow-x-auto rounded-xl border border-border bg-card p-4"><h2 class="mb-2 font-semibold">Kes semakan HR</h2><p class="mb-3 text-sm text-muted-foreground">EL retrospektif atau AL lewat ditolak. Ini rekod semakan, bukan keputusan kehadiran atau potongan gaji.</p><table class="w-full min-w-[560px] text-left text-sm"><thead class="border-b border-border text-muted-foreground"><tr><th class="p-2">Staf</th><th class="p-2">Rujukan</th><th class="p-2">Jenis</th><th class="p-2">Dibuka</th><th class="p-2">Hasil / tindakan</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="row in reviews?.data" :key="row.id"><td class="p-2">{{ row.display_name }}</td><td class="p-2 break-all">{{ row.request_key }}</td><td class="p-2">{{ row.review_code }}<span v-if="Number(row.legacy_missing_claim) === 1" class="block text-xs text-muted-foreground">Legacy: sumber belum disahkan. Rekonsiliasi tertakluk pada bukti sumber asal.</span></td><td class="p-2">{{ row.opened_at }}</td><td class="p-2"><span v-if="row.finding">{{ findingLabels[String(row.finding)] ?? row.finding }}<span v-if="row.finding === 'PARTIAL_NON_USE_CONFIRMED'" class="block text-xs text-muted-foreground">{{ row.partial_non_use_count }} sesi disahkan tidak digunakan; selebihnya kekal dilindungi.</span></span><button v-else-if="row.can_record" type="button" class="text-primary underline" @click="openReview(Number(row.id))">Rekod hasil</button><span v-else>Belum direkodkan</span></td></tr></tbody></table><p v-if="reviewNotice" role="status" class="mt-3 text-sm">{{ reviewNotice }}</p><form v-if="selectedReview !== null" class="mt-4 space-y-3 rounded-lg border border-border p-4" @submit.prevent="saveReview"><h3 class="font-semibold">Hasil semakan #{{ selectedReview }}</h3><p class="text-xs text-muted-foreground">Rekod bukti sintetik sahaja. Pengesahan semua atau sebahagian sesi AL lama tidak digunakan boleh memindahkan baki yang layak ke Tabung atau burn lebihan. Sesi lain kekal untuk semakan HR; tiada perubahan gaji.</p><label class="block text-sm">Dapatan<select v-model="reviewForm.finding" :class="input"><template v-for="(label, code) in findingLabels" :key="code"><option v-if="(code !== 'NO_ABSENCE_CONFIRMED' || reviews?.data.find(row => Number(row.id) === selectedReview)?.review_code === 'LATE_AL_REJECTION') && (code !== 'PARTIAL_NON_USE_CONFIRMED' || !!reviewSlots?.[String(selectedReview)]?.length)" :value="code">{{ label }}</option></template></select></label><fieldset v-if="reviewForm.finding === 'PARTIAL_NON_USE_CONFIRMED'" class="space-y-2 rounded-lg border border-border p-3"><legend class="px-1 text-sm font-semibold">Sesi disahkan tidak digunakan</legend><p class="text-xs text-muted-foreground">Tandakan sesi berdasarkan bukti HR sahaja. Sesi lain kekal dilindungi untuk tindakan lanjut; tiada potongan kehadiran atau gaji automatik.</p><label v-for="slot in reviewSlots?.[String(selectedReview)] ?? []" :key="slot.id" class="flex items-center gap-2 text-sm"><input v-model="reviewForm.unused_slots" type="checkbox" :value="Number(slot.id)" />{{ slot.leave_date }} · {{ slot.session_code }}</label></fieldset><label class="block text-sm">Catatan<textarea v-model="reviewForm.note" :class="input" required maxlength="1000" /></label><label class="block text-sm">Rujukan bukti<input v-model="reviewForm.evidence_reference" :class="input" required maxlength="255" /></label><p v-for="(error, field) in reviewForm.errors" :key="field" class="text-sm text-destructive">{{ error }}</p><div class="flex gap-3"><button :class="button" :disabled="reviewForm.processing">Simpan hasil</button><button type="button" class="text-sm" @click="selectedReview = null">Batal</button></div></form><p v-if="!reviews?.data.length" class="p-3 text-sm text-muted-foreground">Tiada kes semakan.</p><nav class="mt-3 flex gap-4 text-sm text-primary"><Link v-if="reviews?.prev_page_url" :href="reviews.prev_page_url">Sebelum</Link><Link v-if="reviews?.next_page_url" :href="reviews.next_page_url">Seterusnya</Link></nav></section>
                 </template>
                 <template v-else-if="mode === 'year-end'">
-                    <section v-if="transitions" class="rounded-xl border border-border bg-card">
-                        <div class="space-y-1 px-3 py-3">
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                <h2 class="text-sm font-semibold">Status pemprosesan tahun {{ receivingYear }}</h2>
-                                <button v-if="showRecovery" type="button" :class="button" :disabled="!canRecoverAll || recoveryForm.processing" :aria-describedby="bulkRecoveryDisabledReason ? 'bulk-recovery-reason' : undefined" @click="openRecovery('all')">Proses semua yang belum selesai</button>
-                            </div>
-                            <p class="text-xs text-muted-foreground">{{ automationEnabled ? 'Automasi dikonfigurasi' : 'Automasi belum diaktifkan' }}<template v-if="automationFirstYear"> · Tahun mula {{ automationFirstYear }}</template>. Jadual 1 Januari 00:00 MYT dan percubaan semula harian apabila scheduler aktif.</p>
-                            <p class="text-xs text-muted-foreground">Automatik dan pemulihan manual menggunakan transaksi yang sama. Rekod yang telah selesai tidak dipos semula. Pemulihan manual hanya untuk tahun penerima semasa, walaupun scheduler tidak aktif.</p>
-                            <p v-if="showRecovery && bulkRecoveryDisabledReason" id="bulk-recovery-reason" class="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">{{ bulkRecoveryDisabledReason }}</p>
-                            <div v-if="recoverySummary?.year === receivingYear" role="status" class="rounded-md border border-border bg-muted/30 p-3 text-sm">
-                                <p class="font-semibold">Hasil pemulihan manual</p>
-                                <p>Berjaya: {{ recoverySummary.completed }} · Sudah selesai: {{ recoverySummary.already_completed }} · Ditangguh: {{ recoverySummary.deferred }} · Gagal: {{ recoverySummary.failed }} · Dikecualikan (akaun sendiri): {{ recoverySummary.excluded }}</p>
-                            </div>
-                            <form v-if="showRecovery && canRecover && recoveryTarget !== null" class="space-y-3 rounded-lg border border-border p-3" @submit.prevent="submitRecovery">
-                                <p class="text-sm font-semibold">{{ recoveryTarget === 'all' ? 'Pemulihan semua pekerja yang belum selesai' : 'Pemulihan: ' + recoveryTarget.name }}</p>
-                                <p class="text-xs text-muted-foreground">Tahun penerima {{ receivingYear }}. Baki dan had disemak semula di server; proses yang tidak memenuhi syarat kekal ditangguhkan.</p>
-                                <label class="block space-y-1 text-sm font-medium">Sebab tindakan (maksimum 100 aksara ASCII / 100 bait)<textarea v-model="recoveryForm.reason" :class="input" maxlength="100" required /></label>
-                                <label class="flex gap-2 text-sm"><input v-model="recoveryForm.acknowledged" type="checkbox" required class="accent-primary" /> Saya mengesahkan pemprosesan semula mengikut kelayakan dan baki yang sah.</label>
-                                <p v-for="(error, key) in recoveryForm.errors" :key="key" role="alert" class="text-sm text-destructive">{{ error }}</p>
-                                <div class="flex flex-wrap gap-2"><button type="submit" :class="button" :disabled="recoveryForm.processing || !recoveryForm.reason.trim() || !recoveryForm.acknowledged">{{ recoveryForm.processing ? 'Memproses...' : 'Sahkan pemulihan' }}</button><button type="button" class="rounded-md border border-input px-3 py-2 text-sm" :disabled="recoveryForm.processing" @click="recoveryTarget = null">Batal</button></div>
+                    <section class="rounded-xl border border-border bg-card p-3 sm:p-4">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <form class="flex flex-wrap items-end gap-2" @submit.prevent="changeYearEndYear">
+                                <label class="space-y-1 text-xs font-medium">Tahun penutupan
+                                    <select v-model.number="year" :class="recordInput" :disabled="yearEndBusy">
+                                        <option v-for="option in yearOptions" :key="option" :value="option">{{ option }}</option>
+                                    </select>
+                                </label>
+                                <button type="submit" :class="button" :disabled="yearEndBusy || year === props.year">Semak tahun</button>
                             </form>
+                            <div class="flex items-center gap-2 text-sm">
+                                <span class="font-semibold tabular-nums">{{ props.year }}</span><ArrowRight class="size-4 text-muted-foreground" aria-hidden="true" />
+                                <span class="rounded-md bg-primary/10 px-2.5 py-1.5 font-semibold text-primary tabular-nums">{{ receivingYear }}</span>
+                                <span class="text-xs text-muted-foreground">Tahun penerima</span>
+                            </div>
                         </div>
-                        <div class="overflow-x-auto" role="region" tabindex="0" aria-label="Status automasi tahun cuti">
-                            <table class="w-full min-w-[620px] text-left text-sm">
-                                <thead class="bg-table-header text-table-header-foreground"><tr><th class="px-3 py-2">Pekerja</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Semakan terakhir</th><th class="px-3 py-2">Catatan</th><th v-if="showRecovery" class="px-3 py-2">Tindakan</th></tr></thead>
-                                <tbody class="divide-y divide-border">
-                                    <tr v-for="row in transitions.data" :key="row.id"><td class="px-3 py-2">{{ row.display_name }}<span class="block text-xs text-muted-foreground">{{ row.employee_no }}</span></td><td class="px-3 py-2" :class="row.outcome === 'FAILED' ? 'text-destructive' : ''">{{ transitionLabels[row.outcome] ?? row.outcome }}</td><td class="px-3 py-2">{{ row.occurred_at ?? 'Belum ada' }}</td><td class="px-3 py-2">{{ row.reason === 'COMPLETED' ? 'Transaksi selesai' : row.reason === 'ALREADY_COMPLETED' ? 'Transaksi sedia ada disahkan' : (row.reason ?? 'Tiada') }}<span v-if="row.source" class="block text-xs text-muted-foreground">{{ row.source === 'manual_year_transition' ? 'Pemulihan HR' : 'Scheduler' }}</span></td><td v-if="showRecovery" class="px-3 py-2"><button type="button" class="rounded-md border border-input px-2 py-1.5 text-xs font-medium enabled:hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed" :disabled="!row.can_recover || recoveryForm.processing" :aria-describedby="row.recovery_disabled_reason ? 'recovery-reason-' + row.id : undefined" @click="openRecovery({ id: row.id, name: row.display_name })">Proses semula</button><span v-if="row.recovery_disabled_reason" :id="'recovery-reason-' + row.id" class="mt-1 block max-w-48 text-xs text-muted-foreground">{{ row.recovery_disabled_reason }}</span></td></tr>
-                                    <tr v-if="!transitions.data.length"><td :colspan="showRecovery ? 5 : 4" class="px-3 py-3 text-muted-foreground">Tiada pekerja dalam tempoh perkhidmatan.</td></tr>
-                                </tbody>
-                            </table>
+                        <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
+                            <span class="inline-flex items-center gap-1.5"><CalendarClock class="size-4" aria-hidden="true" /> 1 Januari, 00:00 MYT</span>
+                            <span class="inline-flex items-center gap-1.5"><span class="size-2 rounded-full" :class="automationEnabled ? 'bg-emerald-500' : 'bg-muted-foreground/60'" aria-hidden="true" /> {{ automationEnabled ? 'Automasi dikonfigurasi' : 'Automasi belum diaktifkan' }}<template v-if="automationFirstYear"> · Mula {{ automationFirstYear }}</template></span>
+                            <span>Percubaan semula harian apabila scheduler aktif.</span>
                         </div>
-                        <CompactTablePagination :total="transitions.total" :page="transitions.current_page" :page-size="transitions.per_page" label="Halaman status automasi" @change="transitionPage" />
                     </section>
-                    <p class="rounded-xl border border-border bg-muted/30 p-4 text-sm leading-6">Pratonton dahulu. Baki pending tidak dipindahkan. Pindahan manual hanya tersedia jika kedua-dua tahun sudah dikreditkan, cap tidak menurun dan semua baki layak muat dalam Tabung. Tiada pelupusan automatik.</p>
-                    <div v-if="selectedEmployee" class="rounded-xl border border-border bg-card p-4">
-                        <p class="text-sm text-muted-foreground">Had Tabung tahun penerima {{ props.year + 1 }}</p>
-                        <p class="mt-1 text-xl font-semibold">{{ days(props.cap) }}</p>
-                        <p v-if="props.cap == null" class="mt-2 text-sm text-muted-foreground">Sahkan kelayakan tahun penerima di Profil &amp; Kelayakan sebelum membuat pratonton.</p>
-                    </div>
-                    <div v-if="preview" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><article v-for="[key, label] in previewFields" :key="key" class="rounded-xl border border-border bg-card p-4"><p class="text-sm text-muted-foreground">{{ label }}</p><p class="mt-2 text-xl font-semibold">{{ days(preview[key]) }}</p></article></div>
-                    <p v-if="closeNotice" role="status" class="text-sm">{{ closeNotice }}</p>
-                    <p v-if="closeEligibility && !closeEligibility.can_post" class="rounded-lg border border-border bg-muted/30 p-3 text-sm">{{ closeEligibility.reason }}</p>
-                    <form v-if="closeEligibility?.can_post" class="space-y-4 rounded-xl border border-border bg-card p-4" @submit.prevent="postClose">
-                        <h2 class="font-semibold">Pengesahan pindahan</h2>
-                        <label class="space-y-1 text-sm font-medium">Sebab / rujukan pengesahan<textarea v-model="closeForm.reason" required maxlength="1000" :class="input" /></label>
-                        <label class="flex gap-2 text-sm"><input v-model="closeForm.acknowledged" type="checkbox" required class="accent-primary" /> Saya telah menyemak baki, tempahan dan had. Pos pindahan, burn lebihan AL dan pelupusan lebihan Tabung (jika ada) mengikut FIFO.</label>
-                        <p v-for="error in closeForm.errors" :key="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
-                        <button :class="button" :disabled="closeForm.processing" type="submit">Sahkan penutupan tahun</button>
-                    </form>
+                    <nav class="flex flex-wrap gap-1 border-b border-border" aria-label="Bahagian tutup tahun">
+                        <button v-for="tab in [{ key: 'status' as const, label: 'Status pemprosesan', icon: CalendarClock }, { key: 'preview' as const, label: 'Pratonton & pindahan manual', icon: ClipboardCheck }]" :key="tab.key" type="button" class="inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" :class="yearEndTab === tab.key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'" :aria-pressed="yearEndTab === tab.key" :disabled="yearEndBusy" @click="yearEndTab = tab.key"><component :is="tab.icon" class="size-4" aria-hidden="true" />{{ tab.label }}</button>
+                    </nav>
+                    <template v-if="yearEndTab === 'status' && transitions">
+                        <div class="grid grid-cols-2 gap-2 @min-[650px]/leave-module:grid-cols-5">
+                            <article v-for="metric in statusMetrics" :key="metric.label" class="min-w-0 rounded-lg border border-border bg-card px-3 py-2.5">
+                                <p class="text-xs text-muted-foreground">{{ metric.label }}</p><p class="mt-1 text-xl font-semibold tabular-nums" :class="metric.style">{{ metric.value }}</p>
+                            </article>
+                        </div>
+                        <section class="overflow-hidden rounded-xl border border-border bg-card">
+                            <div class="space-y-3 p-3 sm:p-4">
+                                <div class="flex flex-wrap items-start justify-between gap-3">
+                                    <div><h2 class="font-semibold">Rekod pemprosesan</h2><p class="mt-1 text-xs text-muted-foreground">Status percubaan bagi tahun {{ receivingYear }}. Baki yang telah dipos tidak akan dipos semula.</p></div>
+                                    <button v-if="showRecovery" type="button" :class="button" class="gap-2 disabled:cursor-not-allowed" :disabled="!canRecoverAll || yearEndBusy" :aria-describedby="bulkRecoveryDisabledReason ? 'bulk-recovery-reason' : undefined" @click="openRecovery('all')"><RefreshCw class="size-4" aria-hidden="true" />Proses semua yang belum selesai</button>
+                                </div>
+                                <div v-if="showRecovery && bulkRecoveryDisabledReason" id="bulk-recovery-reason" class="flex items-start gap-2 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground"><Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span>{{ bulkRecoveryDisabledReason }}</span></div>
+                                <div v-if="recoverySummary && recoverySummary.year === receivingYear" role="status" class="rounded-lg border border-border bg-muted/30 p-3">
+                                    <p class="mb-2 text-sm font-semibold">Hasil pemulihan manual</p>
+                                    <div class="grid grid-cols-2 gap-2 text-xs sm:grid-cols-5">
+                                        <div v-for="item in [{ label: 'Berjaya', value: recoverySummary.completed }, { label: 'Sudah selesai', value: recoverySummary.already_completed }, { label: 'Ditangguh', value: recoverySummary.deferred }, { label: 'Gagal', value: recoverySummary.failed }, { label: 'Akaun sendiri', value: recoverySummary.excluded }]" :key="item.label"><p class="text-muted-foreground">{{ item.label }}</p><p class="mt-0.5 text-base font-semibold tabular-nums">{{ item.value }}</p></div>
+                                    </div>
+                                </div>
+                                <section v-if="showRecovery && canRecover && recoveryTarget !== null" ref="recoveryPanel" tabindex="-1" class="rounded-lg border border-primary/30 bg-muted/20 p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                                    <form class="space-y-3" @submit.prevent="submitRecovery">
+                                        <h3 class="text-sm font-semibold">{{ recoveryTarget === 'all' ? 'Pemulihan semua pekerja yang belum selesai' : 'Pemulihan: ' + recoveryTarget.name }}</h3>
+                                        <p class="text-xs text-muted-foreground">Tahun penerima {{ receivingYear }}. Server menyemak semula kelayakan, baki dan had Tabung sebelum posting.</p>
+                                        <label :class="recordField">Sebab tindakan (maksimum 100 bait)<textarea v-model="recoveryForm.reason" :class="recordInput" rows="2" maxlength="100" required /></label>
+                                        <label class="flex items-start gap-2 text-sm"><input v-model="recoveryForm.acknowledged" type="checkbox" required class="mt-1 accent-primary" /> Saya mengesahkan pemprosesan semula mengikut kelayakan dan baki yang sah.</label>
+                                        <p v-for="(error, key) in recoveryForm.errors" :key="key" role="alert" class="text-xs text-destructive">{{ error }}</p>
+                                        <div class="flex flex-wrap items-center gap-2"><button type="submit" :class="button" :disabled="yearEndBusy || !recoveryForm.reason.trim() || !recoveryForm.acknowledged">{{ recoveryForm.processing ? 'Memproses...' : 'Sahkan pemulihan' }}</button><button type="button" class="rounded-md border border-input px-3 py-2 text-sm" :disabled="yearEndBusy" @click="recoveryTarget = null">Batal</button><span v-if="!recoveryForm.reason.trim() || !recoveryForm.acknowledged" class="text-xs text-muted-foreground">Lengkapkan sebab dan pengesahan.</span></div>
+                                    </form>
+                                </section>
+                            </div>
+                            <div class="overflow-x-auto" role="region" tabindex="0" aria-label="Rekod pemprosesan tahun cuti">
+                                <table class="w-full min-w-[650px] text-left text-sm">
+                                    <thead class="bg-table-header text-xs text-table-header-foreground"><tr><th scope="col" class="px-3 py-2">Pekerja</th><th scope="col" class="px-3 py-2">Status</th><th scope="col" class="px-3 py-2">Semakan terakhir</th><th scope="col" class="px-3 py-2">Catatan</th><th v-if="showRecovery" scope="col" class="px-3 py-2">Tindakan</th></tr></thead>
+                                    <tbody class="divide-y divide-border">
+                                        <tr v-for="row in transitions.data" :key="row.id" class="align-top hover:bg-muted/20">
+                                            <td class="px-3 py-2"><p class="font-medium">{{ row.display_name }}</p><p class="text-xs text-muted-foreground">{{ row.employee_no }}</p></td>
+                                            <td class="px-3 py-2"><span class="inline-flex whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium" :class="statusStyles[row.outcome] ?? 'bg-muted text-muted-foreground'">{{ transitionLabels[row.outcome] ?? row.outcome }}</span></td>
+                                            <td class="px-3 py-2 text-xs tabular-nums">{{ row.occurred_at ?? 'Belum ada' }}<span v-if="row.source" class="mt-1 block text-muted-foreground">{{ row.source === 'manual_year_transition' ? 'Pemulihan HR' : 'Scheduler' }}</span></td>
+                                            <td class="max-w-64 px-3 py-2 text-xs leading-5">{{ row.reason === 'COMPLETED' ? 'Transaksi selesai' : row.reason === 'ALREADY_COMPLETED' ? 'Transaksi sedia ada disahkan' : (row.reason ?? 'Tiada') }}</td>
+                                            <td v-if="showRecovery" class="px-3 py-2">
+                                                <button type="button" class="whitespace-nowrap rounded-md border border-input px-2.5 py-1.5 text-xs font-medium enabled:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50" :disabled="!row.can_recover || yearEndBusy" :aria-describedby="row.recovery_disabled_reason === bulkRecoveryDisabledReason && bulkRecoveryDisabledReason ? 'bulk-recovery-reason' : row.recovery_disabled_reason ? 'recovery-reason-' + row.id : undefined" @click="openRecovery({ id: row.id, name: row.display_name })">Proses semula</button>
+                                                <span v-if="row.recovery_disabled_reason && row.recovery_disabled_reason !== bulkRecoveryDisabledReason" :id="'recovery-reason-' + row.id" class="mt-1 block max-w-40 text-xs text-muted-foreground">{{ row.recovery_disabled_reason }}</span>
+                                            </td>
+                                        </tr>
+                                        <tr v-if="!transitions.data.length"><td :colspan="showRecovery ? 5 : 4" class="px-3 py-6 text-center text-sm text-muted-foreground">Tiada pekerja dalam tempoh perkhidmatan.</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <CompactTablePagination :total="transitions.total" :page="transitions.current_page" :page-size="transitions.per_page" :busy="yearEndBusy" label="Halaman status pemprosesan" @change="transitionPage" />
+                        </section>
+                    </template>
+                    <template v-else-if="yearEndTab === 'preview'">
+                        <section class="rounded-xl border border-border bg-card p-3 sm:p-4">
+                            <h2 class="text-sm font-semibold">Pratonton baki pekerja</h2>
+                            <p class="mt-1 text-xs text-muted-foreground">Semak baki bebas, tempahan dilindungi dan had Tabung sebelum pindahan manual.</p>
+                            <form class="mt-3 flex flex-wrap items-end gap-2" @submit.prevent="previewEmployee">
+                                <label class="min-w-48 flex-1 space-y-1 text-xs font-medium">Pekerja<select v-model="employee" :class="recordInput" :disabled="yearEndBusy" required><option value="">Pilih pekerja</option><option v-for="item in employees" :key="item.id" :value="item.id">{{ item.employee_no }} · {{ item.display_name }}</option></select></label>
+                                <button :class="button" type="submit" :disabled="!employee || yearEndBusy">Kira pratonton</button>
+                            </form>
+                            <p v-if="!employee" class="mt-2 text-xs text-muted-foreground">Pilih pekerja dahulu.</p>
+                            <div v-if="selectedEmployee && Number(employee) === selectedEmployee" class="mt-4 border-t border-border pt-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2"><span class="text-sm text-muted-foreground">Had Tabung tahun penerima {{ receivingYear }}</span><span class="font-semibold tabular-nums">{{ days(props.cap) }}</span></div>
+                                <p v-if="props.cap == null" class="mt-2 text-xs text-muted-foreground">Sahkan kelayakan tahun penerima di Profil &amp; Kelayakan.</p>
+                                <div v-if="preview" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3"><article v-for="[key, label] in previewFields" :key="key" class="rounded-lg border border-border px-3 py-2"><p class="text-xs text-muted-foreground">{{ label }}</p><p class="mt-1 text-lg font-semibold tabular-nums">{{ days(preview[key]) }}</p></article></div>
+                            </div>
+                        </section>
+                        <section v-if="showManualClose" class="space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4">
+                            <h2 class="text-sm font-semibold">Pengesahan pindahan manual</h2>
+                            <p class="text-xs leading-5 text-muted-foreground">Kedua-dua tahun mesti disahkan dan dikreditkan. Tempahan pending kekal dilindungi; pindahan dan pelupusan lebihan tertakluk kepada had Tabung serta FIFO. Untuk pemulihan kredit dan penutupan serentak, gunakan Status pemprosesan.</p>
+                            <p v-if="closeNotice" role="status" class="text-sm">{{ closeNotice }}</p>
+                            <p v-if="!closeEligibility?.can_post || Number(employee) !== selectedEmployee" class="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{{ Number(employee) !== selectedEmployee ? 'Kira pratonton untuk pekerja yang dipilih.' : (closeEligibility?.reason ?? 'Pratonton dan had Tabung yang disahkan diperlukan.') }}</p>
+                            <form v-if="closeEligibility?.can_post && Number(employee) === selectedEmployee" class="space-y-3" @submit.prevent="postClose">
+                                <label :class="recordField">Sebab / rujukan pengesahan<textarea v-model="closeForm.reason" required maxlength="1000" rows="2" :class="recordInput" /></label>
+                                <label class="flex items-start gap-2 text-sm"><input v-model="closeForm.acknowledged" type="checkbox" required class="mt-1 accent-primary" /> Saya telah menyemak baki, tempahan dan had. Pos pindahan, burn lebihan AL dan pelupusan lebihan Tabung (jika ada) mengikut FIFO.</label>
+                                <p v-for="error in closeForm.errors" :key="error" role="alert" class="text-xs text-destructive">{{ error }}</p>
+                                <div class="flex flex-wrap items-center gap-2"><button :class="button" :disabled="yearEndBusy || !closeForm.reason.trim() || !closeForm.acknowledged" type="submit">Sahkan penutupan tahun</button><span v-if="!closeForm.reason.trim() || !closeForm.acknowledged" class="text-xs text-muted-foreground">Lengkapkan sebab dan pengesahan.</span></div>
+                            </form>
+                            <button v-else type="button" :class="button" disabled>Sahkan penutupan tahun</button>
+                        </section>
+                    </template>
                 </template>
                 <form v-else class="@container/record-form rounded-xl border border-border bg-card" @submit.prevent="submit">
                     <div class="grid divide-y divide-border @min-[800px]/record-form:grid-cols-2 @min-[800px]/record-form:divide-x @min-[800px]/record-form:divide-y-0">
