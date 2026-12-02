@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import BatchAdjustmentForm from './BatchAdjustmentForm.vue';
+import BatchAdjustmentRecords, { type Batch } from './BatchAdjustmentRecords.vue';
 import CompactTablePagination from '@/components/CompactTablePagination.vue';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui';
@@ -48,6 +50,7 @@ const props = defineProps<{
     canPrepare: boolean;
     year: number;
     employees: { id: number; employee_no: string; display_name: string }[];
+    batches: { data: Batch[]; current_page: number; per_page: number; total: number };
     adjustments: { data: Adjustment[]; current_page: number; per_page: number; total: number };
     specialCases: { data: SpecialCase[]; current_page: number; prev_page_url: string | null; next_page_url: string | null };
     specialCandidates: { request_key: string; display_name: string; employee_no: string; leave_year: number }[];
@@ -64,10 +67,10 @@ const listingTab = computed<ListingTab>(() => {
 const activeTab = ref<string | number>(listingTab.value);
 watch(listingTab, (tab) => { activeTab.value = tab; });
 watch(() => props.canPrepare, (allowed) => {
-    if (!allowed && activeTab.value === 'prepare') activeTab.value = 'records';
+    if (!allowed && ['prepare', 'all'].includes(String(activeTab.value))) activeTab.value = 'records';
 });
 
-const prepare = useForm({ employee: '', bucket: 'AL', leave_year: props.year, historical_eligible: false, source_year: props.year, units: '', reason: '', evidence_reference: '', key: '' });
+const prepare = useForm({ employee: '', bucket: 'AL', leave_year: props.year - 1, historical_eligible: false, source_year: props.year, units: '', reason: '', evidence_reference: '', key: '' });
 const decide = useForm({ decision: 'APPROVED', reason: '', key: '', historical_verified: false });
 const special = useForm({ request_key: '', reason: '', evidence_reference: '', key: '' });
 const selected = ref<number | null>(null);
@@ -86,12 +89,13 @@ const statusStyle = 'inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-
 const adjustmentStatuses = { PENDING: 'Menunggu semakan', APPROVED: 'Diluluskan', REJECTED: 'Ditolak' };
 const specialStatuses: Record<string, string> = { REQUESTED: 'Menunggu HR', HR_VERIFIED: 'Menunggu Pengurus Besar', CONFIRMED: 'Disahkan', REJECTED: 'Ditolak' };
 
-function visitPage(tab: ListingTab, target: number) {
+function visitPage(tab: ListingTab | 'batch', target: number) {
     if (busy.value) return;
     const recordPage = tab === 'records' ? target : props.adjustments.current_page;
     const specialPage = tab === 'special' ? target : props.specialCases.current_page;
     router.get(indexPath, {
-        tab,
+        tab: tab === 'batch' ? 'records' : tab,
+        ...((tab === 'batch' ? target : props.batches.current_page) > 1 ? { batch_page: tab === 'batch' ? target : props.batches.current_page } : {}),
         ...(recordPage > 1 ? { page: recordPage } : {}),
         ...(specialPage > 1 ? { special_page: specialPage } : {}),
     }, {
@@ -158,11 +162,14 @@ function days(value: number | null) {
                 <TabsRoot v-model="activeTab">
                     <TabsList aria-label="Pelarasan Baki" class="flex flex-wrap gap-1 border-b border-border">
                         <TabsTrigger value="records" :class="tabStyle">Rekod Pelarasan</TabsTrigger>
+                        <TabsTrigger v-if="canPrepare" value="prepare" :class="tabStyle">Pelarasan Terpilih</TabsTrigger>
+                        <TabsTrigger v-if="canPrepare" value="all" :class="tabStyle">Pelarasan Menyeluruh</TabsTrigger>
                         <TabsTrigger value="special" :class="tabStyle">Pelarasan Khas</TabsTrigger>
-                        <TabsTrigger v-if="canPrepare" value="prepare" :class="tabStyle">Sediakan</TabsTrigger>
                     </TabsList>
 
                     <TabsContent value="records" :class="panel">
+                        <BatchAdjustmentRecords :batches="batches" :busy="busy" @change="visitPage('batch', $event)" @decided="notice = 'Keputusan batch direkodkan.'" />
+                        <h2 class="text-sm font-semibold">Rekod individu terdahulu</h2>
                         <div class="@container rounded-xl border border-border bg-card">
                             <div class="overflow-x-auto rounded-t-xl focus-visible:ring-2 focus-visible:ring-ring" tabindex="0" role="region" aria-label="Jadual rekod pelarasan">
                                 <table class="w-full min-w-[560px] text-left text-sm">
@@ -313,7 +320,13 @@ function days(value: number | null) {
                         </div>
                     </TabsContent>
 
-                    <TabsContent v-if="canPrepare" value="prepare" :class="panel">
+                    <TabsContent v-if="canPrepare" value="all" :class="panel" force-mount v-show="activeTab === 'all'">
+                        <BatchAdjustmentForm mode="ALL" :year="year" :employees="employees" @submitted="activeTab = 'records'; notice = 'Batch disediakan. Baki belum berubah.'" />
+                    </TabsContent>
+                    <TabsContent v-if="canPrepare" value="prepare" :class="panel" force-mount v-show="activeTab === 'prepare'">
+                        <BatchAdjustmentForm mode="SELECTED" :year="year" :employees="employees" @submitted="activeTab = 'records'; notice = 'Batch disediakan. Baki belum berubah.'" />
+                        <details :open="Object.keys(prepare.errors).length > 0 || undefined" class="rounded-xl border border-border bg-card">
+                            <summary class="cursor-pointer px-3 py-2.5 text-sm font-semibold">Pelarasan tahun tertutup (seorang pekerja)</summary>
                         <form class="space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4" @submit.prevent="send">
                             <div class="grid gap-3 sm:grid-cols-2">
                                 <label :class="field">
@@ -327,11 +340,11 @@ function days(value: number | null) {
                                     Akaun
                                     <select v-model="prepare.bucket" :class="input">
                                         <option value="AL">Cuti Tahunan</option>
-                                        <option value="TABUNG">Tabung Cuti</option>
+                                        <!-- Historical manual correction remains AL-only. -->
                                     </select>
                                 </label>
                                 <label :class="field">Perubahan (unit separuh hari, +/−)<input v-model="prepare.units" type="number" min="-100000" max="100000" required :class="input" /></label>
-                                <label :class="field">Tahun akaun AL<input v-model.number="prepare.leave_year" type="number" min="1900" :max="year" required :class="input" /></label>
+                                <label :class="field">Tahun akaun AL<input v-model.number="prepare.leave_year" type="number" min="1900" :max="year - 1" required :class="input" /></label>
                                 <label v-if="prepare.bucket === 'TABUNG'" :class="field">Tahun sumber<input v-model.number="prepare.source_year" type="number" min="1900" :max="year" required :class="input" /></label>
                                 <label :class="field">Rujukan bukti<input v-model="prepare.evidence_reference" required maxlength="120" :class="input" /></label>
                             </div>
@@ -347,6 +360,7 @@ function days(value: number | null) {
                             <p v-for="(error, key) in prepare.errors" :key="key" role="alert" class="text-sm text-destructive">{{ error }}</p>
                             <button type="submit" :class="button" :disabled="busy">Hantar untuk semakan</button>
                         </form>
+                        </details>
                     </TabsContent>
                 </TabsRoot>
             </main>

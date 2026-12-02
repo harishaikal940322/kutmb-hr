@@ -1,3 +1,11 @@
+# MOD-005 — Batch pelarasan baki, 2 December 2026
+
+Owner approved BA-01–10 and GitHub-only implementation; [decision extension](../decisions/ADR_REGISTER.md) traces CT-DEC-040. Current-year batch selected/all active eligible staff, shared signed half-day change, evidence, preview and excluded reasons, frozen member list and snapshot, one independent checker, atomic posting using existing per-employee adjustment service and ledger/audit. Direct decision of batch children blocked. Historical single AL correction and special adjustment retained. Existing permissions and local/testing gate retained.
+
+- Additive migration creates leave_adjustment_batches and nullable batch_id on existing adjustments; existing records remain standalone. Inspect target and migration plan locally before applying. No existing data rewrite. No DB commands or CI initiated.
+- Vue four tabs; searchable paginated multi-select, preview and exclusion tables, separate batch record listing with paginated detail. Current-year only for batch; historical individual path unchanged.
+- Remote source implementation only. Local preflight, PHP syntax check, asset build, migration plan/application and Chromium review pending. Test selected/all, exclusion, stale preview, changed holds, cap/source, self-target, direct child decision, repeated submission/decision, rollback, historical/special. Formal HR sign-off and production still gated.
+
 # Global UI — Account dropdown in top navbar, 1 December 2026
 
 Owner accepted the unified profile presentation and requested moving the account dropdown from the main sidebar footer to the top-right navbar. AppSidebar no longer renders NavUser in the footer; AppSidebarHeader renders the same account menu in the right-aligned header. NavUser now uses a normal dropdown trigger with initials/avatar, truncated account name on larger screens, compact avatar/chevron on small screens, and bottom/end placement with viewport-aware width. Breadcrumbs remain on larger screens and are hidden on narrow phones to leave room for navigation and account controls.
