@@ -30,10 +30,22 @@ class TabungCapacity
 
     public function confirmedRateFor(int $employeeId, int $year): ?\stdClass
     {
+        return $this->confirmedRateAt($employeeId, $year, $this->referenceDate($year));
+    }
+
+    public function confirmedCapAt(int $employeeId, int $year, string $date): ?int
+    {
+        $row = $this->confirmedRateAt($employeeId, $year, $date);
+
+        return $row === null ? null : (int) $row->annual_rate_units;
+    }
+
+    private function confirmedRateAt(int $employeeId, int $year, string $date): ?\stdClass
+    {
         return DB::table('leave_tabung_cap_confirmations as rate')
             ->join('leave_annual_accounts as annual', 'annual.id', '=', 'rate.annual_account_id')
             ->where('annual.employee_id', $employeeId)->where('annual.leave_year', $year)
-            ->where('rate.effective_from', '<=', $this->referenceDate($year))
+            ->where('rate.effective_from', '<=', $date)
             ->orderByDesc('rate.effective_from')->first(['rate.annual_rate_units', 'rate.effective_from']);
     }
 

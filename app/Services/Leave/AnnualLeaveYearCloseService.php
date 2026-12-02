@@ -25,17 +25,20 @@ class AnnualLeaveYearCloseService
         }, 3);
     }
 
-    public function close(int $actorId, int $employeeId, int $year, int $cap, array $expected, string $reason): void
+    public function close(int $actorId, int $employeeId, int $year, int $cap, array $expected, string $reason, bool $automatic = false): void
     {
         if (! app()->environment(['local', 'testing'])) {
             throw new DomainException('Year-end posting is available for local development only.');
+        }
+        if ($automatic && (! app()->runningInConsole() || ! config('leave_automation.enabled') || DB::transactionLevel() < 1)) {
+            throw new DomainException('Automatic close requires the authorized transition transaction.');
         }
         $reason = trim($reason);
         if ($reason === '') {
             throw new DomainException('Sebab pengesahan diperlukan.');
         }
 
-        DB::transaction(function () use ($actorId, $employeeId, $year, $cap, $expected, $reason): void {
+        DB::transaction(function () use ($actorId, $employeeId, $year, $cap, $expected, $reason, $automatic): void {
             $employee = DB::table('employees')->where('id', $employeeId)->lockForUpdate()->first();
             $actor = User::query()->whereKey($actorId)->lockForUpdate()->first();
             if ($employee === null || $actor === null || $actor->status !== 'ACTIVE' || $actor->username === null
@@ -54,7 +57,7 @@ class AnnualLeaveYearCloseService
                 throw new DomainException('Tutup tahun sudah direkodkan. Gunakan semakan rekonsiliasi berasingan.');
             }
 
-            $context = $this->lockedContext($employeeId, $year, $cap);
+            $context = $this->lockedContext($employeeId, $year, $cap, $automatic);
             $snapshot = $context['snapshot'];
             if ($snapshot !== $expected) {
                 throw new DomainException('Baki berubah selepas pratonton. Kira semula sebelum mengesahkan.');
@@ -111,12 +114,21 @@ class AnnualLeaveYearCloseService
             AuditEvent::query()->create([
                 'occurred_at' => now(), 'actor_id' => $actorId, 'action_code' => 'hr.leave.year_close_posted',
                 'target_ref' => 'leave_year_close:'.$id, 'outcome' => 'SUCCESS',
-                'metadata' => ['source' => 'annual_year_close', 'correlation_id' => $key],
+                'metadata' => ['source' => $automatic ? 'annual_year_transition' : 'annual_year_close', 'correlation_id' => $key],
             ]);
         }, 3);
     }
 
-    private function lockedContext(int $employeeId, int $year, int $cap): array
+    public function automaticSnapshot(int $employeeId, int $year, int $cap): array
+    {
+        if (! app()->runningInConsole() || ! config('leave_automation.enabled') || DB::transactionLevel() < 1) {
+            throw new DomainException('Automatic preview requires the authorized transition transaction.');
+        }
+
+        return $this->lockedContext($employeeId, $year, $cap, true)['snapshot'];
+    }
+
+    private function lockedContext(int $employeeId, int $year, int $cap, bool $automatic = false): array
     {
         if (! app()->environment(['local', 'testing']) || $year !== (int) now('Asia/Kuala_Lumpur')->format('Y') - 1) {
             throw new DomainException('Pindahan hanya untuk tahun sebelumnya selepas 31 Disember.');
@@ -136,11 +148,15 @@ class AnnualLeaveYearCloseService
         $confirmedCaps = [];
         foreach ([$annual, $next] as $account) {
             $confirmed = DB::table('leave_annual_entitlement_confirmations')->where('annual_account_id', $account->id)->first();
-            if ($confirmed === null || ! DB::table('leave_ledger_entries')->where('annual_account_id', $account->id)
-                ->where('kind', 'annual_entitlement_credit')->where('signed_half_day_units', $confirmed->confirmed_half_day_units)->exists()) {
+            if ($confirmed === null || ((! $automatic || (int) $account->leave_year === $year)
+                && ! DB::table('leave_ledger_entries')->where('annual_account_id', $account->id)
+                    ->where('kind', 'annual_entitlement_credit')->where('signed_half_day_units', $confirmed->confirmed_half_day_units)->exists())) {
                 throw new DomainException('Kelayakan kedua-dua tahun mesti disahkan dan dikreditkan.');
             }
-            $fullRate = (new TabungCapacity)->confirmedCapFor($employeeId, (int) $account->leave_year);
+            $capacity = new TabungCapacity;
+            $fullRate = $automatic && (int) $account->leave_year === $year + 1
+                ? $capacity->confirmedCapAt($employeeId, $year + 1, sprintf('%04d-01-01', $year + 1))
+                : $capacity->confirmedCapFor($employeeId, (int) $account->leave_year);
             if ($fullRate === null) {
                 throw new DomainException('Kadar tahunan penuh Tabung bagi kedua-dua tahun mesti disahkan secara berasingan.');
             }
