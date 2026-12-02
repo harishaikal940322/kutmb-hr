@@ -22,6 +22,12 @@
 - Apply to new UI and incremental refinements. Existing non-administration modules are not silently rewritten by this slice. Use server pagination where available; for existing bounded catalogs client pagination is acceptable and must preserve form selections/drafts across pages.
 - Owner authorizes direct GitHub main commits for System Administration UI/UX refinements with local build and browser review by Owner after pulling; remote source review is not runtime verification.
 
+## Owner directive — Visible disabled actions (2 December 2026)
+
+- For every new or refined workflow, keep actions visible but genuinely disabled when the user has the required permission yet cannot act because of a temporary prerequisite, date, record status, missing selection or in-flight request. Show a clear, accessible reason beside the control; do not rely on hover-only tooltips or color. Use native disabled semantics, existing theme tokens and responsive layouts.
+- Keep actions hidden when the user's role/permission does not authorize the operation at all. Separate authorization from current availability in server-provided UI state. Do not grant permissions, bypass backend validation, expose restricted data, or enable duplicate transactions for discoverability.
+- Apply prospectively and to the current CT-R01 year-end recovery controls. Existing screens are refined incrementally, not silently rewritten across the application.
+
 ## Owner directive — Modern Corporate Navy v1.1 (1 December 2026)
 
 - Owner approved a toned-down light-mode blue: primary, ring, active sidebar and first chart series #1D4ED8; secondary, accent and table header #DCE7F7. Dark mode remains unchanged from v1.0.

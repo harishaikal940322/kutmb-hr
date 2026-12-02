@@ -12,8 +12,9 @@ const props = defineProps<{
     entries?: Page; balance?: { annual_half_day_units: number; tabung_half_day_units: number } | null; employeeName?: string;
     deficitsOnly?: boolean; summary?: Row[]; reviews?: Page; reviewSlots?: Record<string, { id: number; leave_date: string; session_code: string }[]>; accounts?: Page; employees?: { id: number; employee_no: string; display_name: string }[];
     selectedEmployee?: number | null; cap?: number | null; preview?: Record<string, number | string | boolean> | null;
-    transitions?: { data: { id: number; employee_no: string; display_name: string; outcome: string; occurred_at: string | null; reason: string | null; source: string | null; can_recover: boolean }[]; current_page: number; per_page: number; total: number };
-    receivingYear?: number; automationEnabled?: boolean; automationFirstYear?: number; canRecover?: boolean;
+    transitions?: { data: { id: number; employee_no: string; display_name: string; outcome: string; occurred_at: string | null; reason: string | null; source: string | null; can_recover: boolean; recovery_disabled_reason: string | null }[]; current_page: number; per_page: number; total: number };
+    receivingYear?: number; automationEnabled?: boolean; automationFirstYear?: number; showRecovery?: boolean; canRecover?: boolean; canRecoverAll?: boolean;
+    recoveryDisabledReason?: string | null; bulkRecoveryDisabledReason?: string | null;
     recoverySummary?: { year: number; completed: number; already_completed: number; deferred: number; failed: number; excluded: number } | null;
     closeEligibility?: { can_post: boolean; reason: string | null; snapshot: { annual: number; pending: number; tabung: number; transfer: number } | null } | null;
 }>();
@@ -28,6 +29,7 @@ const closeNotice = ref('');
 const recoveryTarget = ref<{ id: number; name: string } | 'all' | null>(null);
 const recoveryForm = useForm({ receiving_year: props.receivingYear ?? props.currentYear, scope: 'employee', employee: null as number | null, reason: '', acknowledged: false });
 function openRecovery(target: { id: number; name: string } | 'all') {
+    if (!props.canRecover || (target === 'all' ? !props.canRecoverAll : !props.transitions?.data.some(row => row.id === target.id && row.can_recover))) return;
     recoveryForm.reset();
     recoveryForm.clearErrors();
     recoveryTarget.value = target;
@@ -138,30 +140,30 @@ const previewFields = [
                         <div class="space-y-1 px-3 py-3">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <h2 class="text-sm font-semibold">Status pemprosesan tahun {{ receivingYear }}</h2>
-                                <button v-if="canRecover" type="button" :class="button" :disabled="recoveryForm.processing" @click="openRecovery('all')">Proses semua yang belum selesai</button>
+                                <button v-if="showRecovery" type="button" :class="button" :disabled="!canRecoverAll || recoveryForm.processing" :aria-describedby="bulkRecoveryDisabledReason ? 'bulk-recovery-reason' : undefined" @click="openRecovery('all')">Proses semua yang belum selesai</button>
                             </div>
                             <p class="text-xs text-muted-foreground">{{ automationEnabled ? 'Automasi dikonfigurasi' : 'Automasi belum diaktifkan' }}<template v-if="automationFirstYear"> · Tahun mula {{ automationFirstYear }}</template>. Jadual 1 Januari 00:00 MYT dan percubaan semula harian apabila scheduler aktif.</p>
                             <p class="text-xs text-muted-foreground">Automatik dan pemulihan manual menggunakan transaksi yang sama. Rekod yang telah selesai tidak dipos semula. Pemulihan manual hanya untuk tahun penerima semasa, walaupun scheduler tidak aktif.</p>
-                            <p v-if="!canRecover" class="text-xs text-muted-foreground">Pilih tahun tutup sebelumnya dan gunakan akaun HR dengan kebenaran posting untuk pemulihan.</p>
+                            <p v-if="showRecovery && bulkRecoveryDisabledReason" id="bulk-recovery-reason" class="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">{{ bulkRecoveryDisabledReason }}</p>
                             <div v-if="recoverySummary?.year === receivingYear" role="status" class="rounded-md border border-border bg-muted/30 p-3 text-sm">
                                 <p class="font-semibold">Hasil pemulihan manual</p>
                                 <p>Berjaya: {{ recoverySummary.completed }} · Sudah selesai: {{ recoverySummary.already_completed }} · Ditangguh: {{ recoverySummary.deferred }} · Gagal: {{ recoverySummary.failed }} · Dikecualikan (akaun sendiri): {{ recoverySummary.excluded }}</p>
                             </div>
-                            <form v-if="recoveryTarget !== null" class="space-y-3 rounded-lg border border-border p-3" @submit.prevent="submitRecovery">
+                            <form v-if="showRecovery && canRecover && recoveryTarget !== null" class="space-y-3 rounded-lg border border-border p-3" @submit.prevent="submitRecovery">
                                 <p class="text-sm font-semibold">{{ recoveryTarget === 'all' ? 'Pemulihan semua pekerja yang belum selesai' : 'Pemulihan: ' + recoveryTarget.name }}</p>
                                 <p class="text-xs text-muted-foreground">Tahun penerima {{ receivingYear }}. Baki dan had disemak semula di server; proses yang tidak memenuhi syarat kekal ditangguhkan.</p>
                                 <label class="block space-y-1 text-sm font-medium">Sebab tindakan (maksimum 100 aksara ASCII / 100 bait)<textarea v-model="recoveryForm.reason" :class="input" maxlength="100" required /></label>
                                 <label class="flex gap-2 text-sm"><input v-model="recoveryForm.acknowledged" type="checkbox" required class="accent-primary" /> Saya mengesahkan pemprosesan semula mengikut kelayakan dan baki yang sah.</label>
                                 <p v-for="(error, key) in recoveryForm.errors" :key="key" role="alert" class="text-sm text-destructive">{{ error }}</p>
-                                <div class="flex flex-wrap gap-2"><button type="submit" :class="button" :disabled="recoveryForm.processing">{{ recoveryForm.processing ? 'Memproses...' : 'Sahkan pemulihan' }}</button><button type="button" class="rounded-md border border-input px-3 py-2 text-sm" :disabled="recoveryForm.processing" @click="recoveryTarget = null">Batal</button></div>
+                                <div class="flex flex-wrap gap-2"><button type="submit" :class="button" :disabled="recoveryForm.processing || !recoveryForm.reason.trim() || !recoveryForm.acknowledged">{{ recoveryForm.processing ? 'Memproses...' : 'Sahkan pemulihan' }}</button><button type="button" class="rounded-md border border-input px-3 py-2 text-sm" :disabled="recoveryForm.processing" @click="recoveryTarget = null">Batal</button></div>
                             </form>
                         </div>
                         <div class="overflow-x-auto" role="region" tabindex="0" aria-label="Status automasi tahun cuti">
                             <table class="w-full min-w-[620px] text-left text-sm">
-                                <thead class="bg-table-header text-table-header-foreground"><tr><th class="px-3 py-2">Pekerja</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Semakan terakhir</th><th class="px-3 py-2">Catatan</th><th v-if="canRecover" class="px-3 py-2">Tindakan</th></tr></thead>
+                                <thead class="bg-table-header text-table-header-foreground"><tr><th class="px-3 py-2">Pekerja</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Semakan terakhir</th><th class="px-3 py-2">Catatan</th><th v-if="showRecovery" class="px-3 py-2">Tindakan</th></tr></thead>
                                 <tbody class="divide-y divide-border">
-                                    <tr v-for="row in transitions.data" :key="row.id"><td class="px-3 py-2">{{ row.display_name }}<span class="block text-xs text-muted-foreground">{{ row.employee_no }}</span></td><td class="px-3 py-2" :class="row.outcome === 'FAILED' ? 'text-destructive' : ''">{{ transitionLabels[row.outcome] ?? row.outcome }}</td><td class="px-3 py-2">{{ row.occurred_at ?? 'Belum ada' }}</td><td class="px-3 py-2">{{ row.reason === 'COMPLETED' ? 'Transaksi selesai' : row.reason === 'ALREADY_COMPLETED' ? 'Transaksi sedia ada disahkan' : (row.reason ?? 'Tiada') }}<span v-if="row.source" class="block text-xs text-muted-foreground">{{ row.source === 'manual_year_transition' ? 'Pemulihan HR' : 'Scheduler' }}</span></td><td v-if="canRecover" class="px-3 py-2"><button v-if="row.can_recover" type="button" class="rounded-md border border-input px-2 py-1.5 text-xs font-medium hover:bg-muted" :disabled="recoveryForm.processing" @click="openRecovery({ id: row.id, name: row.display_name })">Proses semula</button><span v-else class="text-xs text-muted-foreground">{{ row.outcome === 'SUCCESS' ? 'Selesai' : 'Tidak dibenarkan' }}</span></td></tr>
-                                    <tr v-if="!transitions.data.length"><td :colspan="canRecover ? 5 : 4" class="px-3 py-3 text-muted-foreground">Tiada pekerja dalam tempoh perkhidmatan.</td></tr>
+                                    <tr v-for="row in transitions.data" :key="row.id"><td class="px-3 py-2">{{ row.display_name }}<span class="block text-xs text-muted-foreground">{{ row.employee_no }}</span></td><td class="px-3 py-2" :class="row.outcome === 'FAILED' ? 'text-destructive' : ''">{{ transitionLabels[row.outcome] ?? row.outcome }}</td><td class="px-3 py-2">{{ row.occurred_at ?? 'Belum ada' }}</td><td class="px-3 py-2">{{ row.reason === 'COMPLETED' ? 'Transaksi selesai' : row.reason === 'ALREADY_COMPLETED' ? 'Transaksi sedia ada disahkan' : (row.reason ?? 'Tiada') }}<span v-if="row.source" class="block text-xs text-muted-foreground">{{ row.source === 'manual_year_transition' ? 'Pemulihan HR' : 'Scheduler' }}</span></td><td v-if="showRecovery" class="px-3 py-2"><button type="button" class="rounded-md border border-input px-2 py-1.5 text-xs font-medium enabled:hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed" :disabled="!row.can_recover || recoveryForm.processing" :aria-describedby="row.recovery_disabled_reason ? 'recovery-reason-' + row.id : undefined" @click="openRecovery({ id: row.id, name: row.display_name })">Proses semula</button><span v-if="row.recovery_disabled_reason" :id="'recovery-reason-' + row.id" class="mt-1 block max-w-48 text-xs text-muted-foreground">{{ row.recovery_disabled_reason }}</span></td></tr>
+                                    <tr v-if="!transitions.data.length"><td :colspan="showRecovery ? 5 : 4" class="px-3 py-3 text-muted-foreground">Tiada pekerja dalam tempoh perkhidmatan.</td></tr>
                                 </tbody>
                             </table>
                         </div>
