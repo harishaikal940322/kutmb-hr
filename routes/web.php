@@ -198,6 +198,9 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:hr.
             Route::get('/exits', [\App\Http\Controllers\EmployeeExitController::class, 'index'])->name('exits.index');
             Route::post('/exits', [\App\Http\Controllers\EmployeeExitController::class, 'store'])->middleware('permission:leave.settlement.prepare')->name('exits.store');
             Route::get('/exits/{caseId}', [\App\Http\Controllers\EmployeeExitController::class, 'show'])->whereNumber('caseId')->name('exits.show');
+            Route::get('/exits/{caseId}/final-report', [\App\Http\Controllers\ExitFinalReportController::class, 'show'])->whereNumber('caseId')->name('exits.final-report');
+            Route::post('/exits/{caseId}/final-report', [\App\Http\Controllers\ExitFinalReportController::class, 'prepare'])->middleware('permission:leave.settlement.prepare')->whereNumber('caseId');
+            Route::post('/exits/{caseId}/final-report/{report}/confirm', [\App\Http\Controllers\ExitFinalReportController::class, 'confirm'])->middleware('permission:leave.settlement.confirm')->whereNumber(['caseId','report']);
             Route::post('/exits/{caseId}/confirm', [\App\Http\Controllers\EmployeeExitController::class, 'confirm'])->middleware('permission:leave.settlement.confirm')->whereNumber('caseId')->name('exits.confirm');
             Route::get('/create', [EmployeePromotionController::class, 'create'])->name('create');
             Route::post('/', [EmployeePromotionController::class, 'store'])->name('store');
