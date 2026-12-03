@@ -18,7 +18,7 @@ const statuses = {
 type Status = keyof typeof statuses;
 type Row = { id: number; display_name: string; employee_no: string; effective_on: string; status: Status };
 type Filters = { q?: string; status?: Status | ''; year?: string };
-const props = defineProps<{ access: AnnualAccess; cases: Page<Row>; filters: Filters; canRecord: boolean; today: string }>();
+const props = defineProps<{ access: AnnualAccess; cases: Page<Row>; filters: Filters; canRecord: boolean; canEmployment: boolean; today: string }>();
 defineOptions({ layout: { breadcrumbs: [{ title: 'Cuti Tahunan', href: '/leave/annual' }, { title: 'Pelarasan Kenaikan Pangkat', href: promotionPath }] } });
 
 const filters = reactive({ q: props.filters.q ?? '', status: props.filters.status ?? '', year: props.filters.year ?? '' });
@@ -42,7 +42,10 @@ function load(page = 1, criteria: Filters = filters) {
                 <h1 class="text-2xl font-semibold tracking-tight">Pelarasan Kenaikan Pangkat</h1>
                 <p class="mt-1 text-sm text-muted-foreground">Urus kes pelarasan kelayakan cuti dan jejaki tindakan HR.</p>
             </div>
-            <Link v-if="canRecord" :class="button" :href="promotionPath + '/create'">Cipta kes</Link>
+            <div class="flex flex-wrap gap-2">
+                <Link v-if="canEmployment" :class="button" href="/employees/promotions/create">Rekod kenaikan pangkat baharu</Link>
+                <Link v-if="canRecord" :class="button" :href="promotionPath + '/create'">Paut rekod sedia ada</Link>
+            </div>
         </header>
         <form class="grid gap-3 rounded-xl border border-border bg-card p-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(5rem,0.6fr)_auto]" @submit.prevent="load()">
             <label :class="field"><span>Cari kes atau pekerja</span><input v-model="filters.q" :class="input" type="search" maxlength="100" placeholder="Rujukan, nama atau no. pekerja" /></label>
