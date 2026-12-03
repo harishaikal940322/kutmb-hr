@@ -39,6 +39,10 @@ class LeavePolicyDraftController extends Controller
             'access' => AnnualLeaveWorkflowController::capabilities($request->user()),
             'versions' => $overlap->annotate($versions), 'history' => $history,
             'canConfirmRates' => $request->user()->can('leave.entitlement.confirm'),
+            'correctionPolicies' => DB::table('leave_correction_policies as p')->join('users as u', 'u.id', '=', 'p.created_by')
+                ->orderByDesc('p.effective_from')->paginate(10, ['p.id', 'p.effective_from', 'p.working_days', 'p.cutoff_time', 'p.reminder_days_before', 'p.reference', 'p.created_at', 'u.name as actor'], 'correction_page')->withQueryString(),
+            'correctionToday' => now('Asia/Kuala_Lumpur')->toDateString(),
+            'latestCorrectionEffective' => DB::table('leave_correction_policies')->max('effective_from'),
             'categories' => DB::table('employment_categories')->where('active', true)->orderBy('name')->get(['id', 'code', 'name']),
             'entitlementDrafts' => DB::table('leave_entitlement_rule_drafts')->join('employment_categories', 'employment_categories.id', '=', 'leave_entitlement_rule_drafts.category_id')->orderBy('band_description')->get(['leave_entitlement_rule_drafts.id', 'policy_version_id', 'category_id', 'band_description', 'annual_half_day_units', 'min_service_years', 'max_service_years', 'min_inclusive', 'max_inclusive', 'leave_entitlement_rule_drafts.cancelled_at', 'leave_entitlement_rule_drafts.cancelled_by', 'employment_categories.name as category_name']),
             'entitlementHistory' => DB::table('leave_entitlement_draft_history')->join('employment_categories', 'employment_categories.id', '=', 'leave_entitlement_draft_history.previous_category_id')->orderByDesc('leave_entitlement_draft_history.id')->get(['leave_entitlement_draft_history.id', 'entitlement_draft_id', 'previous_band_description', 'previous_annual_half_day_units', 'previous_service_band', 'leave_entitlement_draft_history.created_at', 'employment_categories.name as previous_category_name']),
