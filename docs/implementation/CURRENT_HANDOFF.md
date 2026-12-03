@@ -1,3 +1,9 @@
+# 3 December 2026 — Profil & Kelayakan: Tabung confirmation form refinement
+
+Owner explicitly authorized direct GitHub main edits for this refinement after pushing the latest local source. The ambiguous Tabung full-rate reference input is replaced with a required confirmation-type dropdown, optional document number, required contextual notes and clear disabled-action reasons for authorized HR. Selecting a configured rate still prefills its policy/rule reference; no automatic confirmation or assumption of promotion. The controller validates structured fields, then constructs the same immutable reference string consumed by TabungCapacity. Existing legacy reference-only callers and historical records remain supported. The existing 120-byte combined reference limit is enforced on both UI and server; no schema change, new permission, balance posting, promotion workflow change or cap-policy change. The authenticated actor/time audit and operation-key checks remain in the existing service. UI resets its key when input changes; unchanged failed requests may retry with the same key.
+
+Remote source changes: AnnualLeaveController and Entitlements.vue. Reviewed the fetched main sources and matching field names; local PHP lint, Vue build, Chromium and runtime submission have not been run in this chat. Owner should pull, build and review the form in the existing local development application. No database writes or migrations were run. CT-R02 remains open for the previous coverage limitations; CT-R03 not started.
+
 # 3 December 2026 — CT-R02 coverage review
 
 - Reviewed all 15 CT-DEC-033 items against the complete HR answer and tracked register. See [MOD-005 Technical Design §8AK](MOD-005_Technical_Design_and_Implementation_Plan_DRAFT.md#ct-r02-requirement-coverage-review-3-december-2026) for the item-by-item result.
