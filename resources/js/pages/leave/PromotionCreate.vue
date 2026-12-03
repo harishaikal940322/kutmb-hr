@@ -33,7 +33,7 @@ function save() {
         <header>
             <Link :href="promotionPath" :class="back">Kembali ke senarai kes</Link>
             <h1 class="text-2xl font-semibold tracking-tight">Cipta kes pelarasan kenaikan pangkat</h1>
-            <p class="mt-1 text-sm text-muted-foreground">Pautkan rekod pekerjaan sedia ada. Untuk kenaikan pangkat baharu, mulakan melalui Pengurusan Perubahan dalam modul Pekerja.</p>
+            <p class="mt-1 text-sm text-muted-foreground">Pautkan rekod pekerjaan sedia ada. Untuk kenaikan pangkat baharu, mulakan melalui Urusan Perkhidmatan dalam modul Pekerja.</p>
             <Link v-if="canEmployment" href="/employees/promotions/create" :class="back">Rekod kenaikan pangkat baharu</Link>
         </header>
 
