@@ -10,11 +10,11 @@ class CorrectionExpiryService
 {
     public function notice(object $deadline, object $request, int $recipient, string $event, string $message): void
     {
-        DB::table('leave_correction_notices')->insertOrIgnore([
+        DB::table('leave_correction_notices')->upsert([[
             'deadline_id' => $deadline->id, 'recipient_id' => $recipient,
             'event' => $event, 'request_reference' => $request->request_key,
             'message' => $message, 'created_at' => $this->now(),
-        ]);
+        ]], ['deadline_id', 'recipient_id', 'event'], ['event']);
     }
 
     public function returned(int $revisionId): void
@@ -83,7 +83,7 @@ class CorrectionExpiryService
                     $this->notifyHr($d, $r, 'REVIEW', 'Tempoh pembetulan tamat. Semak kehadiran dan penggunaan cuti sebenar sebelum sebarang tindakan.');
                 }
                 if ($finding !== null) {
-                    if ($actor === null || ! in_array($finding, ['USED', 'NOT_USED', 'UNKNOWN'], true) || trim((string) $evidence) === '') {
+                    if ($actor === null || ! in_array($finding, ['USED', 'NOT_USED'], true) || trim((string) $evidence) === '') {
                         throw new DomainException('Dapatan dan bukti HR diperlukan.');
                     }
                     if ($d->finding !== null) {
