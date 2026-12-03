@@ -15,3 +15,31 @@ if (app()->environment(['local', 'testing']) && config('leave_automation.enabled
     Schedule::command('leave:new-hire-credit')->dailyAt('00:05')->timezone('Asia/Kuala_Lumpur')
         ->withoutOverlapping(120);
 }
+
+Artisan::command('leave:correction-expiry', function () {
+    if (! app()->environment(['local', 'testing']) || ! config('leave_automation.correction_enabled')) {
+        $this->error('Correction automation is disabled.');
+        return 1;
+    }
+    $service = app(\App\Services\Leave\CorrectionExpiryService::class);
+    $counts = [];
+    $failed = false;
+    $service->candidateIds()->select('id')->chunkById(100, function ($rows) use ($service, &$counts, &$failed) {
+        foreach ($rows as $row) {
+            try {
+                $result = $service->process((int) $row->id);
+                $counts[$result] = ($counts[$result] ?? 0) + 1;
+            } catch (\Throwable $exception) {
+                report($exception);
+                $failed = true;
+                $this->error('Correction deadline '.$row->id.' failed; retry remains available.');
+            }
+        }
+    });
+    $this->line(json_encode($counts, JSON_THROW_ON_ERROR));
+    return $failed ? 1 : 0;
+})->purpose('Process activated correction deadlines and in-app reminders');
+
+if (app()->environment(['local', 'testing']) && config('leave_automation.correction_enabled')) {
+    Schedule::command('leave:correction-expiry')->everyFiveMinutes()->withoutOverlapping(10);
+}
