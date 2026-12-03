@@ -52,10 +52,13 @@ class CorrectionRecoveryController extends Controller
             ->join('employees as e', 'e.id', '=', 'r.employee_id')
             ->where('r.requester_user_id', '<>', $actor->id)
             ->where(fn ($query) => $query->whereNull('e.user_id')->orWhere('e.user_id', '<>', $actor->id))
-            ->orderByDesc('d.id')
-            ->paginate(15, ['d.id', 'd.enforced', 'd.proposed_due_at', 'd.proposed_reminder_on', 'd.review_opened_at',
+            ->selectSub(DB::table('leave_request_days')->whereColumn('revision_id', 'revision.id')->selectRaw('MIN(leave_date)'), 'starts_on')
+            ->selectSub(DB::table('leave_request_days')->whereColumn('revision_id', 'revision.id')->selectRaw('MAX(leave_date)'), 'ends_on')
+            ->addSelect(['d.id', 'd.enforced', 'd.proposed_due_at', 'd.proposed_reminder_on', 'd.review_opened_at',
                 'd.review_reason', 'd.finding', 'd.finding_evidence', 'd.reviewed_at', 'd.reviewed_by', 'd.closed_at',
-                'd.recovered_by', 'd.resubmitted_at', 'r.status', 'r.request_key', 'e.display_name'], 'page');
+                'd.recovered_by', 'd.resubmitted_at', 'r.status', 'r.request_key', 'e.display_name'])
+            ->orderByDesc('d.id')
+            ->paginate(15, ['*'], 'page');
         return Inertia::render('leave/CorrectionRecovery', [
             'rows' => $rows, 'now' => now('Asia/Kuala_Lumpur')->format('Y-m-d H:i:s'),
             'access' => AnnualLeaveWorkflowController::capabilities($actor),
