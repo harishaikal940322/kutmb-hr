@@ -644,7 +644,7 @@ class AnnualLeaveWorkflowController extends Controller
     {
         $today = now('Asia/Kuala_Lumpur')->toDateString();
 
-        return $query->join('leave_approval_steps as step', fn ($join) => $join
+        return $query->join('leave_effective_approval_steps as step', fn ($join) => $join
             ->on('step.revision_id', '=', 'revision.id')->on('step.step_order', '=', 'leave.current_step_order'))
             ->join('approval_assignments as office', 'office.id', '=', 'step.assignment_id')
             ->whereColumn('employee.user_id', 'leave.requester_user_id')

@@ -8,7 +8,7 @@ const props = defineProps<{
     units: Reference[];
     categories: Reference[];
 }>();
-const form = useForm({ unit_id: '', category_id: '', effective_from: '' });
+const form = useForm({ unit_id: '', category_id: '', effective_from: '', transfer_reference: '', transfer_confirmed: false });
 
 const inputClass = 'min-h-10 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring';
 const buttonClass = 'inline-flex min-h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
@@ -48,6 +48,13 @@ function submit() {
             </select>
             <span v-if="form.errors.category_id" class="text-xs font-normal text-destructive">{{ form.errors.category_id }}</span>
         </label>
+        <fieldset class="space-y-2 rounded-lg border border-border p-3 sm:col-span-2">
+            <legend class="px-1 text-sm font-semibold">Pengesahan HR jika bertukar unit</legend>
+            <p class="text-xs text-muted-foreground">Isi untuk pertukaran unit sahaja. Kekalkan kategori asal; rekonsiliasi sokongan tertakluk tarikh kuat kuasa.</p>
+            <input v-model="form.transfer_reference" :class="inputClass" class="w-full" maxlength="120" placeholder="Rujukan pengesahan pertukaran unit" />
+            <label class="flex items-center gap-2 text-sm"><input v-model="form.transfer_confirmed" type="checkbox" /> Saya mengesahkan pertukaran unit ini.</label>
+            <p v-if="form.errors.transfer_reference" class="text-xs text-destructive">{{ form.errors.transfer_reference }}</p>
+        </fieldset>
         <div class="flex items-end sm:col-span-2">
             <button type="submit" :disabled="form.processing || !units.length || !categories.length" :class="buttonClass">
                 {{ form.processing ? 'Menyimpan…' : 'Rekod penempatan' }}

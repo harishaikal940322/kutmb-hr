@@ -35,7 +35,7 @@ class PendingApprovalReminderService
                 || ! in_array($request->status, self::PENDING, true) || $request->current_step_order === null) return 'INACTIVE';
             $revision = DB::table('leave_request_revisions')->where('request_id', $requestId)->where('revision', $request->current_revision)->first();
             if ($revision === null) return 'SCOPE_REVIEW';
-            $step = DB::table('leave_approval_steps')->where('revision_id', $revision->id)->where('step_order', $request->current_step_order)->first();
+            $step = DB::table('leave_effective_approval_steps')->where('revision_id', $revision->id)->where('step_order', $request->current_step_order)->first();
             if ($step === null || app(LeaveWorkflowTransitionPlanner::class)->statusForStage($step->stage_code) !== $request->status
                 || (int) $step->assignee_user_id === (int) $request->requester_user_id
                 || DB::table('leave_workflow_actions')->where('approval_step_id', $step->id)->exists()) return 'SCOPE_REVIEW';

@@ -54,6 +54,8 @@ class HandleInertiaRequests extends Middleware
                         ? \Illuminate\Support\Facades\DB::table('leave_calendar_notices')->where('recipient_id', $request->user()->id)->whereNull('read_at')->count() : 0)
                     + (\Illuminate\Support\Facades\Schema::hasTable('leave_pending_reminder_notices')
                         ? \Illuminate\Support\Facades\DB::table('leave_pending_reminder_notices')->where('recipient_id', $request->user()->id)->whereNull('read_at')->count() : 0)
+                    + (\Illuminate\Support\Facades\Schema::hasTable('leave_unit_transfer_notices')
+                        ? \Illuminate\Support\Facades\DB::table('leave_unit_transfer_notices')->where('recipient_id', $request->user()->id)->whereNull('read_at')->count() : 0)
                 : null,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];

@@ -81,6 +81,19 @@ class LeaveApprovalAssignmentResolver
         $unitId = (int) array_key_first($unitIds);
 
         $today = now('Asia/Kuala_Lumpur')->toDateString();
+        // A confirmed future transfer retains the current unit's support until effective.
+        $future = DB::table('leave_unit_transfer_confirmations as t')
+            ->join('employee_assignments as old', 'old.id', '=', 't.old_assignment_id')
+            ->join('employee_assignments as next', 'next.id', '=', 't.new_assignment_id')
+            ->where('t.employee_id', $employeeId)->where('t.effective_on', '>', $today)
+            ->where('t.effective_on', '<=', $dates[0])->where('next.unit_id', $unitId)
+            ->where('old.effective_from', '<=', $today)->where('old.effective_to', '>=', $today)
+            ->where('next.effective_from', '<=', $dates[0])
+            ->where(fn ($q) => $q->whereNull('next.effective_to')->orWhere('next.effective_to', '>=', end($dates)))
+            ->get(['old.unit_id']);
+        if ($future->count() === 1) {
+            $unitId = (int) $future->first()->unit_id;
+        }
         $applicantOffices = DB::table('approval_assignments')->where('user_id', $requesterUserId)
             ->whereIn('office_code', ['PU', 'PB'])->where('effective_from', '<=', $today)
             ->where(fn ($query) => $query->whereNull('effective_to')->orWhere('effective_to', '>=', $today))

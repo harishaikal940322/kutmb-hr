@@ -118,6 +118,7 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class])->prefix('leave
     Route::get('/correction-notices', [CorrectionRecoveryController::class, 'notices'])->name('leave.annual.correction-notices');
     Route::post('/correction-notices/{notice}/read', [CorrectionRecoveryController::class, 'read'])->whereNumber('notice')->name('leave.annual.correction-notices.read');
     Route::post('/calendar-notices/{notice}/read', [CorrectionRecoveryController::class, 'readCalendar'])->whereNumber('notice')->name('leave.annual.calendar-notices.read');
+    Route::post('/transfer-notices/{notice}/read', [CorrectionRecoveryController::class, 'readTransfer'])->whereNumber('notice')->name('leave.annual.transfer-notices.read');
     Route::post('/pending-notices/{notice}/read', [CorrectionRecoveryController::class, 'readPending'])->whereNumber('notice')->name('leave.annual.pending-notices.read');
     Route::get('/el-evidence', [\App\Http\Controllers\ElEvidenceController::class, 'index'])->middleware(['permission:leave.reports.view', 'permission:leave.attendance.review'])->name('leave.annual.el-evidence');
     Route::get('/reports', [AnnualLeaveOperationsController::class, 'reports'])->middleware('permission:leave.reports.view')->name('leave.annual.reports');

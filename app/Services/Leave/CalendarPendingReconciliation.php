@@ -144,7 +144,7 @@ class CalendarPendingReconciliation
                 'Jumlah cuti anda dikira semula daripada '.(count($plan['old']) / 2).' kepada '.(count($plan['new']) / 2).' hari selepas pindaan kalendar. Semak Permohonan Saya.');
             $this->notify($caseId, (int) $route[0]['assignee_user_id'], 'CALENDAR_ACTION_REQUIRED', $r['request_key'],
                 'Permohonan cuti telah dikira semula selepas pindaan kalendar. Semak tindakan dalam Sokongan & Kelulusan.');
-            $oldAssignee = DB::table('leave_approval_steps')->where('revision_id', $r['revision_id'])->where('step_order', 1)->value('assignee_user_id');
+            $oldAssignee = DB::table('leave_effective_approval_steps')->where('revision_id', $r['revision_id'])->where('step_order', 1)->value('assignee_user_id');
             if ($oldAssignee !== null && (int) $oldAssignee !== (int) $route[0]['assignee_user_id']) {
                 $this->notify($caseId, (int) $oldAssignee, 'CALENDAR_ACTION_REASSIGNED', $r['request_key'],
                     'Tindakan bagi versi terdahulu tidak lagi diperlukan selepas pindaan kalendar.');

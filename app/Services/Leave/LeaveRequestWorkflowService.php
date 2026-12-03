@@ -614,7 +614,7 @@ class LeaveRequestWorkflowService
                     throw new DomainException($disabledReason);
                 }
             }
-            $steps = DB::table('leave_approval_steps')->where('revision_id', $revision->id)->orderBy('step_order')->get();
+            $steps = DB::table('leave_effective_approval_steps')->where('revision_id', $revision->id)->orderBy('step_order')->get();
             $route = $this->routeFromRows($steps);
             $unitSupportStep = $steps->firstWhere('stage_code', 'UNIT_MANAGER_SUPPORT');
             if ($unitSupportStep !== null && (int) $request->current_step_order === (int) $unitSupportStep->step_order) {
@@ -1692,7 +1692,7 @@ class LeaveRequestWorkflowService
     /** @return array{request_id:int,status:string,current_step_order:?int,terminal:bool,replayed:bool} */
     private function replayDecision(stdClass $request, stdClass $action, int $actorId, int $requestId, string $decision, ?string $reason): array
     {
-        $step = DB::table('leave_approval_steps')->where('id', $action->approval_step_id)->first();
+        $step = DB::table('leave_effective_approval_steps')->where('id', $action->approval_step_id)->first();
         $revision = DB::table('leave_request_revisions')->where('id', $action->revision_id)->first();
         if ($step === null || $revision === null || (int) $revision->request_id !== $requestId || (int) $action->actor_id !== $actorId
             || $action->action_code !== $decision || $action->reason !== $reason

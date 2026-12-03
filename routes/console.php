@@ -76,3 +76,25 @@ Artisan::command('leave:pending-reminders', function () {
 if (app()->environment(['local', 'testing']) && config('leave_automation.pending_reminder_enabled')) {
     Schedule::command('leave:pending-reminders')->everyFiveMinutes()->withoutOverlapping(10);
 }
+
+Artisan::command('leave:unit-transfer-reconcile', function () {
+    if (! app()->environment(['local', 'testing']) || ! config('leave_automation.unit_transfer_enabled')
+        || \Illuminate\Support\Facades\DB::getDatabaseName() !== 'kutmb_hr_dev') {
+        $this->error('Unit transfer reconciliation requires opt-in and synthetic development database.');
+        return 1;
+    }
+    $service = app(\App\Services\Leave\UnitTransferReconciliationService::class);
+    $counts = []; $failed = false;
+    \Illuminate\Support\Facades\DB::table('leave_requests')->where('status', 'WAITING_UNIT_MANAGER_SUPPORT')->select('id')->chunkById(100, function ($rows) use ($service, &$counts, &$failed) {
+        foreach ($rows as $row) {
+            try { $result = $service->process((int) $row->id); $counts[$result] = ($counts[$result] ?? 0) + 1; }
+            catch (\Throwable $e) { report($e); $failed = true; }
+        }
+    });
+    $this->line(json_encode($counts, JSON_THROW_ON_ERROR));
+    return $failed ? 1 : 0;
+})->purpose('Reconcile unsupported leave after confirmed effective unit transfers');
+
+if (app()->environment(['local', 'testing']) && config('leave_automation.unit_transfer_enabled')) {
+    Schedule::command('leave:unit-transfer-reconcile')->everyFiveMinutes()->withoutOverlapping(10);
+}

@@ -73,7 +73,7 @@ class ElEvidenceService
         if ($own && $actor->can('leave.request.self')) return [$r, $rev, $employee, 'staff'];
         if (! $own && $this->hr($actor) && ($pending || DB::table('leave_attendance_reviews')->where('revision_id', $rev->id)->exists())) return [$r, $rev, $employee, 'hr'];
         if (! $own && $pending && $actor->can('leave.request.decide')) {
-            $step = DB::table('leave_approval_steps')->where('revision_id', $rev->id)->where('step_order', $r->current_step_order)->first();
+            $step = DB::table('leave_effective_approval_steps')->where('revision_id', $rev->id)->where('step_order', $r->current_step_order)->first();
             if ($step !== null && (int) $step->assignee_user_id === (int) $actor->id
                 && app(LeaveWorkflowTransitionPlanner::class)->statusForStage($step->stage_code) === $r->status
                 && app(LeaveApprovalAssignmentResolver::class)->pendingRoleChangeReason((int) $r->requester_user_id, (int) $rev->id) === null) {
