@@ -79,7 +79,11 @@ class LeaveCalendarDraftController extends Controller
             AuditEvent::query()->create([
                 'occurred_at' => now(), 'actor_id' => $request->user()->getKey(),
                 'action_code' => 'leave.calendar.amendment_drafted', 'target_ref' => 'calendar_version:'.$id,
-                'outcome' => 'SUCCESS', 'metadata' => ['source_calendar_version_id' => $versionId],
+                'outcome' => 'SUCCESS', 'metadata' => [
+                    'source' => 'calendar_draft_ui',
+                    'correlation_id' => 'calendar_version:'.$versionId,
+                    'changed_fields' => ['calendar_version', 'calendar_days'],
+                ],
             ]);
 
             return $id;
