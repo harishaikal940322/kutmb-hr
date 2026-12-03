@@ -17,6 +17,7 @@ type Entry = {
     is_final?: boolean;
     can_withdraw?: boolean;
     can_resubmit?: boolean;
+    correction_deadline?: { returned_at?: string; working_days?: number; proposed_due_at?: string | null; proposed_reminder_on?: string | null; correction_reason?: string | null; review_reason?: string | null; may_have_started?: boolean } | null;
     can_return_for_correction?: boolean;
     can_request_cancellation?: boolean;
     can_request_partial?: boolean;
@@ -148,6 +149,25 @@ function resubmit(id: number) {
                 <p v-if="row.reason" class="whitespace-pre-wrap">
                     {{ row.reason }}
                 </p>
+                <section v-if="row.correction_deadline" class="space-y-3 rounded-lg border border-border bg-card p-4" aria-label="Tempoh pembetulan">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="font-semibold">Draf · Perlu Pembetulan</h3>
+                        <span class="rounded-md bg-muted px-2 py-1 text-xs font-medium">Tarikh akhir cadangan</span>
+                    </div>
+                    <div v-if="row.correction_deadline.correction_reason">
+                        <p class="text-xs text-muted-foreground">Alasan pegawai</p>
+                        <p class="whitespace-pre-wrap">{{ row.correction_deadline.correction_reason }}</p>
+                    </div>
+                    <dl v-if="row.correction_deadline.returned_at" class="grid gap-3 sm:grid-cols-2">
+                        <div><dt class="text-xs text-muted-foreground">Tarikh dipulangkan (MYT)</dt><dd class="font-medium">{{ row.correction_deadline.returned_at }}</dd></div>
+                        <div><dt class="text-xs text-muted-foreground">Tempoh pembetulan</dt><dd class="font-medium">{{ row.correction_deadline.working_days }} hari bekerja</dd></div>
+                        <div><dt class="text-xs text-muted-foreground">Tarikh akhir cadangan (MYT)</dt><dd class="font-medium">{{ row.correction_deadline.proposed_due_at ?? 'Semakan HR diperlukan' }}</dd></div>
+                        <div><dt class="text-xs text-muted-foreground">Tarikh peringatan cadangan</dt><dd class="font-medium">{{ row.correction_deadline.proposed_reminder_on ?? 'Belum tersedia' }}</dd></div>
+                    </dl>
+                    <p v-if="row.correction_deadline.review_reason" class="text-xs text-muted-foreground">{{ row.correction_deadline.review_reason }}</p>
+                    <p v-if="row.correction_deadline.may_have_started" class="text-sm font-medium">Tarikh asal cuti telah bermula atau tidak dapat dipastikan. HR perlu menyemak penggunaan sebenar; tiada penutupan automatik.</p>
+                    <p class="text-xs text-muted-foreground">Tempahan versi asal telah dilepaskan. Penghantaran semula menggunakan validasi, tempahan dan laluan kelulusan baharu. Tarikh ini masih cadangan; ia tidak menyekat penghantaran semula atau membatalkan permohonan.</p>
+                </section>
                 <p v-if="row.cancellation_reason" class="whitespace-pre-wrap">
                     Alasan pembatalan: {{ row.cancellation_reason }}
                 </p>
