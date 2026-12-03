@@ -3,7 +3,7 @@ import { Head, Link, useForm, router } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import CompactTablePagination from '@/components/CompactTablePagination.vue';
 import AnnualLeaveNavigation, { type AnnualAccess } from './AnnualLeaveNavigation.vue';
-type Row = { id:number; enforced:boolean|number; proposed_due_at:string|null; proposed_reminder_on:string|null; review_opened_at:string|null; review_reason:string|null; finding:string|null; finding_evidence:string|null; reviewed_at:string|null; reviewed_by:number|null; closed_at:string|null; recovered_by:number|null; resubmitted_at:string|null; status:string; request_key:string; display_name:string };
+type Row = { id:number; enforced:boolean|number; proposed_due_at:string|null; proposed_reminder_on:string|null; review_opened_at:string|null; review_reason:string|null; finding:string|null; finding_evidence:string|null; reviewed_at:string|null; reviewed_by:number|null; closed_at:string|null; recovered_by:number|null; resubmitted_at:string|null; status:string; request_key:string; display_name:string; starts_on:string|null; ends_on:string|null };
 const props = defineProps<{ rows:{ data:Row[]; total:number; current_page:number; per_page:number }; now:string; access:AnnualAccess }>();
 const selected = ref<number|null>(null);
 const busy = ref(false);
@@ -14,6 +14,7 @@ function reason(row:Row) {
     if (row.closed_at || row.resubmitted_at || row.status !== 'DRAFT') return 'Versi ini tidak lagi aktif.';
     if (!row.enforced || !row.proposed_due_at) return 'Polisi atau kalendar belum sedia.';
     if (props.now <= row.proposed_due_at && (!row.proposed_reminder_on || props.now.slice(0,10) < row.proposed_reminder_on)) return 'Belum tiba masa peringatan atau penutupan.';
+    if (form.finding === 'NOT_USED' && (!row.ends_on || row.ends_on >= props.now.slice(0,10))) return 'Semua tarikh cuti mesti berlalu sebelum mengesahkan tiada penggunaan.';
     if (form.finding && !form.evidence.trim()) return 'Masukkan bukti semakan HR.';
     if (row.finding === 'USED') return 'Cuti digunakan; penyelesaian berasingan diperlukan.';
     return '';
@@ -38,6 +39,7 @@ function state(row:Row) { return row.closed_at ? 'Dibatalkan oleh Sistem' : row.
                                 <tr><td class="px-3 py-2">{{ row.request_key }}</td><td class="px-3 py-2">{{ row.display_name }}</td><td class="px-3 py-2">{{ row.proposed_due_at ?? 'Belum tersedia' }}</td><td class="px-3 py-2">{{ state(row) }}</td><td class="px-3 py-2"><button type="button" class="text-primary hover:underline" @click="select(row)">Lihat &amp; proses</button></td></tr>
                                 <tr v-if="selected===row.id"><td colspan="5" class="p-4">
                                     <form class="max-w-xl space-y-3" @submit.prevent="save(row)">
+                                        <p class="text-sm">Tarikh asal cuti: {{ row.starts_on ?? "Tidak diketahui" }} hingga {{ row.ends_on ?? "Tidak diketahui" }}</p>
                                         <p v-if="row.review_reason" class="text-sm text-muted-foreground">{{ row.review_reason }}</p>
                                         <p v-if="row.finding" class="text-sm">Dapatan: {{ row.finding==='USED'?'Cuti digunakan':'Cuti tidak digunakan' }} · {{ row.reviewed_at }} · ID pegawai {{ row.reviewed_by }}<span class="block whitespace-pre-wrap">{{ row.finding_evidence }}</span></p>
                                         <template v-if="row.review_opened_at && !row.finding && !row.closed_at && !row.resubmitted_at && row.status==='DRAFT'">
