@@ -213,6 +213,10 @@ class AnnualLeaveWorkflowController extends Controller
                     'can_request_cancellation' => $ownFutureAnnual && $row->status === 'APPROVED',
                 ];
                 $result = (array) $row;
+                if ($row->leave_type === 'EL') {
+                    $result['reason'] = null;
+                    $result['can_view_el_evidence'] = $page === $history || $page === $inbox;
+                }
                 unset($result['current_step_order'], $result['tabung_units'], $result['current_revision'], $result['requester_user_id'], $result['approval_revision_id'], $result['approval_stage']);
 
                 return [...$result, ...$capabilities, 'actions' => $requestActions->concat($cancellationActions->get($row->id, collect()))->sortBy('created_at')->values()];
@@ -344,9 +348,13 @@ class AnnualLeaveWorkflowController extends Controller
             'end' => ['required', 'date_format:Y-m-d', 'after_or_equal:start'],
             'session' => ['required', 'in:FULL,AM,PM'],
             'reason' => ['nullable', 'string', 'max:1000', 'required_if:leave_type,EL'],
+            'attachment' => ['nullable', 'file', 'mimetypes:application/pdf,image/jpeg,image/png', 'max:2048'],
             'key' => ['required', 'uuid'],
         ]);
         $type = $data['leave_type'] ?? 'AL';
+        if ($type !== 'EL' && $request->hasFile('attachment')) {
+            throw ValidationException::withMessages(['attachment' => 'Lampiran ini khusus untuk EL.']);
+        }
         $today = now('Asia/Kuala_Lumpur')->toDateString();
         $year = (int) substr($today, 0, 4);
         if (($type === 'AL' && $data['start'] < $today) || ($type === 'EL' && $data['end'] > $today)) {
@@ -369,8 +377,13 @@ class AnnualLeaveWorkflowController extends Controller
         }
 
         try {
-            $workflow->submitCurrentYearRange($userId, $accounts->annual_id, $accounts->tabung_id,
-                $data['key'], $type, $data['start'], $data['end'], $data['session'], $data['reason'] ?? null);
+            DB::transaction(function () use ($workflow, $userId, $accounts, $data, $type, $request): void {
+                $result = $workflow->submitCurrentYearRange($userId, $accounts->annual_id, $accounts->tabung_id,
+                    $data['key'], $type, $data['start'], $data['end'], $data['session'], $data['reason'] ?? null);
+                if ($type === 'EL') {
+                    app(\App\Services\Leave\ElEvidenceService::class)->initial($result, (int) $userId, $request->file('attachment'));
+                }
+            }, 3);
         } catch (DomainException|\InvalidArgumentException $exception) {
             throw ValidationException::withMessages(['start' => $exception->getMessage()]);
         }

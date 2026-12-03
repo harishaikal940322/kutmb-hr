@@ -1,0 +1,52 @@
+<script setup lang="ts">
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import AnnualLeaveNavigation, { type AnnualAccess } from './AnnualLeaveNavigation.vue';
+import CompactTablePagination from '@/components/CompactTablePagination.vue';
+type Detail = {id:number;request_key:string;status:string;display_name:string;reason:string;requested_units:number;pending:boolean};
+type Row = {id:number;request_key:string;status:string;display_name:string;requested_units:number;documents:number};
+type Doc = {id:number;case_id:number|null;mime_type:string;size_bytes:number;created_at:string};
+type Case = {id:number;reason:string;created_at:string;closure_note:string|null;closed_at:string|null};
+const props=defineProps<{access:AnnualAccess;detail:Detail|null;rows:{data:Row[];total:number;current_page:number;per_page:number}|null;documents:Doc[];cases:Case[];role:'staff'|'hr'|'approver'}>();
+const busy=ref(false), docPage=ref(1), casePage=ref(1), selected=ref<number|null>(null);
+const docs=computed(()=>props.documents.slice((docPage.value-1)*10,docPage.value*10));
+const cases=computed(()=>props.cases.slice((casePage.value-1)*10,casePage.value*10));
+const current=computed(()=>props.cases.find(c=>c.id===selected.value));
+const asking=useForm({reason:'',key:''}), uploadForm=useForm({attachment:null as File|null}), closing=useForm({note:''});
+const base=computed(()=>'/leave/annual/requests/'+props.detail?.id+'/el-evidence');
+const fileFor=(id:number)=>props.documents.find(doc=>doc.case_id===id);
+function load(page:number){router.get('/leave/annual/el-evidence',{page},{preserveScroll:true,onStart:()=>busy.value=true,onFinish:()=>busy.value=false});}
+function ask(){if(!props.detail?.pending||!asking.reason.trim()||asking.processing)return;asking.key||=crypto.randomUUID();asking.post(base.value+'/request',{preserveScroll:true,onSuccess:()=>asking.reset()});}
+function choose(id:number){selected.value=id;uploadForm.reset();closing.reset();uploadForm.clearErrors();closing.clearErrors();}
+function pick(e:Event){uploadForm.attachment=(e.target as HTMLInputElement).files?.[0]??null;}
+function upload(){if(!current.value||current.value.closed_at||!uploadForm.attachment||!props.detail?.pending||fileFor(current.value.id))return;uploadForm.post(base.value+'/'+current.value.id+'/upload',{preserveScroll:true,onSuccess:()=>{uploadForm.reset();selected.value=null;}});}
+function close(){if(!current.value||current.value.closed_at||!closing.note.trim())return;closing.post(base.value+'/'+current.value.id+'/close',{preserveScroll:true,onSuccess:()=>{closing.reset();selected.value=null;}});}
+</script>
+<template>
+    <Head title="Semakan dokumen EL" />
+    <div class="@container/leave-module mx-auto w-full max-w-[100rem] px-3 py-4 sm:px-5">
+      <div class="grid min-w-0 items-start gap-4 @min-[960px]/leave-module:grid-cols-[14rem_minmax(0,1fr)]">
+        <AnnualLeaveNavigation :access="access" :active="role==='hr'?'reports':role==='staff'?'requests':'approvals'" />
+        <main class="min-w-0 space-y-4">
+          <header class="space-y-1"><Link :href="role==='hr'?(detail?'/leave/annual/el-evidence':'/leave/annual/reports'):role==='staff'?'/leave/annual?section=requests':'/leave/annual?section=approvals'" class="text-sm text-primary">Kembali</Link><h1 class="text-2xl font-semibold">Semakan dokumen EL</h1><p class="text-sm text-muted-foreground">Data sintetik sahaja. Lampiran tidak menjadi syarat kelulusan automatik.</p></header>
+          <section v-if="rows" class="overflow-hidden rounded-xl border border-border bg-card">
+            <div tabindex="0" role="region" aria-label="Kes EL" class="overflow-x-auto"><table class="w-full min-w-[36rem] text-left text-sm"><thead class="bg-secondary text-secondary-foreground"><tr><th scope="col" class="p-2">Staf / rujukan</th><th scope="col" class="p-2">Status</th><th scope="col" class="p-2">Hari</th><th scope="col" class="p-2">Dokumen</th><th scope="col" class="p-2">Tindakan</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="row in rows.data" :key="row.id"><td class="p-2">{{ row.display_name }}<span class="block break-all text-xs text-muted-foreground">{{ row.request_key }}</span></td><td class="p-2">{{ row.status }}</td><td class="p-2">{{ row.requested_units/2 }}</td><td class="p-2">{{ row.documents }}</td><td class="p-2"><Link :href="'/leave/annual/requests/'+row.id+'/el-evidence'" class="text-primary">Semak</Link></td></tr><tr v-if="!rows.data.length"><td colspan="5" class="p-3 text-muted-foreground">Tiada kes EL dalam skop semakan.</td></tr></tbody></table></div>
+            <CompactTablePagination label="Halaman kes EL" :total="rows.total" :page="rows.current_page" :page-size="rows.per_page" :busy="busy" @change="load" />
+          </section>
+          <template v-if="detail">
+            <section class="space-y-2 rounded-xl border border-border bg-card p-4"><h2 class="font-semibold">{{ detail.display_name }}</h2><p class="break-all text-xs text-muted-foreground">{{ detail.request_key }} · {{ detail.status }} · {{ detail.requested_units/2 }} hari</p><p class="font-medium text-sm">Alasan kecemasan</p><p class="whitespace-pre-wrap break-words text-sm">{{ detail.reason }}</p></section>
+            <section class="space-y-3 rounded-xl border border-border bg-card p-4"><h2 class="font-semibold">Dokumen sokongan</h2>
+              <div class="overflow-hidden rounded-lg border border-border"><div tabindex="0" role="region" aria-label="Dokumen EL" class="overflow-x-auto"><table class="w-full min-w-[28rem] text-left text-sm"><thead class="bg-secondary text-secondary-foreground"><tr><th scope="col" class="p-2">Dokumen</th><th scope="col" class="p-2">Tarikh</th><th scope="col" class="p-2">Tindakan</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="doc in docs" :key="doc.id"><td class="p-2">{{ doc.case_id?'Tambahan #'+doc.case_id:'Lampiran asal' }}<span class="block text-xs text-muted-foreground">{{ doc.mime_type }} · {{ Math.ceil(doc.size_bytes/1024) }} KB</span></td><td class="p-2">{{ doc.created_at }}</td><td class="p-2"><a :href="base+'/'+doc.id+'/download'" class="text-primary">Muat turun</a></td></tr><tr v-if="!documents.length"><td colspan="3" class="p-3 text-muted-foreground">Tiada lampiran. Permohonan tidak disekat.</td></tr></tbody></table></div><CompactTablePagination label="Halaman dokumen" :total="documents.length" :page="docPage" :page-size="10" @change="docPage=$event" /></div>
+            </section>
+            <section class="space-y-3 rounded-xl border border-border bg-card p-4"><h2 class="font-semibold">Permintaan dokumen tambahan</h2>
+              <form v-if="role==='hr'" class="space-y-2 rounded-lg border border-border p-3" @submit.prevent="ask"><label class="block text-sm font-medium">Tujuan semakan<textarea v-model="asking.reason" :disabled="!detail.pending" maxlength="1000" class="mt-1 block w-full rounded-lg border border-input bg-background p-2"/></label><p v-for="e in asking.errors" :key="e" class="text-sm text-destructive">{{ e }}</p><button :disabled="!detail.pending||!asking.reason.trim()||asking.processing" class="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50">Minta dokumen tambahan</button><p v-if="!detail.pending||!asking.reason.trim()" class="text-xs text-muted-foreground">{{ detail.pending?'Isi tujuan semakan.':'Permohonan tidak lagi pending.' }}</p></form>
+              <div class="overflow-hidden rounded-lg border border-border"><div tabindex="0" role="region" aria-label="Permintaan bukti" class="overflow-x-auto"><table class="w-full min-w-[32rem] text-left text-sm"><thead class="bg-secondary text-secondary-foreground"><tr><th scope="col" class="p-2">Tujuan</th><th scope="col" class="p-2">Status semakan</th><th scope="col" class="p-2">Tindakan</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="item in cases" :key="item.id"><td class="p-2"><span class="whitespace-pre-wrap break-words">{{ item.reason }}</span><span class="block text-xs text-muted-foreground">{{ item.created_at }}</span></td><td class="p-2">{{ item.closed_at?'Ditutup':fileFor(item.id)?'Dokumen diterima':'Menunggu dokumen' }}<span v-if="item.closure_note" class="block text-xs text-muted-foreground">{{ item.closure_note }}</span></td><td class="p-2"><button v-if="role!=='approver'" type="button" :disabled="!!item.closed_at||(role==='staff'&&(!detail.pending||!!fileFor(item.id)))" class="text-sm text-primary disabled:opacity-50" @click="choose(item.id)">{{ role==='hr'?'Rekod susulan':'Hantar dokumen' }}</button><p v-if="item.closed_at||(role==='staff'&&(!detail.pending||fileFor(item.id)))" class="text-xs text-muted-foreground">Tidak tersedia untuk rekod ini.</p></td></tr><tr v-if="!props.cases.length"><td colspan="3" class="p-3 text-muted-foreground">Tiada permintaan tambahan.</td></tr></tbody></table></div><CompactTablePagination label="Halaman permintaan" :total="props.cases.length" :page="casePage" :page-size="10" @change="casePage=$event"/></div>
+              <form v-if="current&&role==='staff'" class="space-y-2 rounded-lg border border-border p-3" @submit.prevent="upload"><p class="font-medium">Hantar dokumen bagi kes #{{ current.id }}</p><input type="file" accept=".pdf,.jpg,.jpeg,.png" @change="pick"/><p class="text-xs text-muted-foreground">PDF, JPG, PNG · maksimum 2 MB.</p><p v-for="e in uploadForm.errors" :key="e" class="text-sm text-destructive">{{ e }}</p><button :disabled="!uploadForm.attachment||uploadForm.processing||!detail.pending||!!current.closed_at||!!fileFor(current.id)" class="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50">Hantar</button></form>
+              <form v-if="current&&role==='hr'" class="space-y-2 rounded-lg border border-border p-3" @submit.prevent="close"><label class="text-sm">Catatan susulan<textarea v-model="closing.note" maxlength="1000" class="mt-1 block w-full rounded-lg border border-input bg-background p-2"/></label><p v-for="e in closing.errors" :key="e" class="text-sm text-destructive">{{ e }}</p><button :disabled="!closing.note.trim()||closing.processing||!!current.closed_at" class="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50">Tutup semakan dokumen</button></form>
+              <p class="text-xs text-muted-foreground">Semakan dokumen tidak mengubah status, baki atau keputusan cuti.</p>
+            </section>
+          </template>
+        </main>
+      </div>
+    </div>
+</template>

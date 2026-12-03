@@ -16,6 +16,7 @@ type Entry = {
     session_mode: 'FULL' | 'AM' | 'PM' | 'UNSUPPORTED';
     decision_disabled_reason?: string | null;
     can_view_team_overlap?: boolean;
+    can_view_el_evidence?: boolean;
     is_final?: boolean;
     can_withdraw?: boolean;
     can_resubmit?: boolean;
@@ -149,6 +150,7 @@ function resubmit(id: number) {
                 <p class="break-all text-muted-foreground">
                     {{ row.request_key }}
                 </p>
+                <Link v-if="row.can_view_el_evidence" :href="'/leave/annual/requests/'+row.id+'/el-evidence'" class="inline-flex rounded-lg border border-input px-3 py-2 font-medium text-primary">Semak alasan &amp; dokumen EL</Link>
                 <p v-if="row.reason" class="whitespace-pre-wrap">
                     {{ row.reason }}
                 </p>

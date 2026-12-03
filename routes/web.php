@@ -119,6 +119,7 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class])->prefix('leave
     Route::post('/correction-notices/{notice}/read', [CorrectionRecoveryController::class, 'read'])->whereNumber('notice')->name('leave.annual.correction-notices.read');
     Route::post('/calendar-notices/{notice}/read', [CorrectionRecoveryController::class, 'readCalendar'])->whereNumber('notice')->name('leave.annual.calendar-notices.read');
     Route::post('/pending-notices/{notice}/read', [CorrectionRecoveryController::class, 'readPending'])->whereNumber('notice')->name('leave.annual.pending-notices.read');
+    Route::get('/el-evidence', [\App\Http\Controllers\ElEvidenceController::class, 'index'])->middleware(['permission:leave.reports.view', 'permission:leave.attendance.review'])->name('leave.annual.el-evidence');
     Route::get('/reports', [AnnualLeaveOperationsController::class, 'reports'])->middleware('permission:leave.reports.view')->name('leave.annual.reports');
     Route::post('/reports/reviews/{review}/outcome', [AnnualLeaveOperationsController::class, 'recordReviewOutcome'])->whereNumber('review')->middleware(['permission:leave.reports.view', 'permission:leave.attendance.review'])->name('leave.annual.reviews.outcome');
     Route::get('/year-end', [AnnualLeaveOperationsController::class, 'yearEnd'])->middleware('permission:leave.year-end.preview')->name('leave.annual.year-end');
@@ -155,6 +156,11 @@ Route::get('/leave/annual/team', [AnnualLeaveWorkflowController::class, 'team'])
 
 Route::middleware(['protected', EnsureLocalHrDevelopment::class])->prefix('leave/annual/requests')->group(function (): void {
     Route::post('/', [AnnualLeaveWorkflowController::class, 'store'])->name('leave.annual.requests.store');
+    Route::get('/{leaveRequest}/el-evidence', [\App\Http\Controllers\ElEvidenceController::class, 'show'])->whereNumber('leaveRequest');
+    Route::get('/{leaveRequest}/el-evidence/{document}/download', [\App\Http\Controllers\ElEvidenceController::class, 'download'])->whereNumber(['leaveRequest', 'document']);
+    Route::post('/{leaveRequest}/el-evidence/request', [\App\Http\Controllers\ElEvidenceController::class, 'ask'])->whereNumber('leaveRequest');
+    Route::post('/{leaveRequest}/el-evidence/{case}/upload', [\App\Http\Controllers\ElEvidenceController::class, 'upload'])->whereNumber(['leaveRequest', 'case']);
+    Route::post('/{leaveRequest}/el-evidence/{case}/close', [\App\Http\Controllers\ElEvidenceController::class, 'close'])->whereNumber(['leaveRequest', 'case']);
     Route::get('/{leaveRequest}/team-overlap', [AnnualLeaveWorkflowController::class, 'teamOverlap'])
         ->middleware('permission:leave.request.decide')->whereNumber('leaveRequest')->name('leave.annual.requests.team-overlap');
     Route::post('/{leaveRequest}/resubmit', [AnnualLeaveWorkflowController::class, 'resubmit'])

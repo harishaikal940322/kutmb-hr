@@ -37,7 +37,9 @@ const titles = {
     staff: { label: 'Profil & kelayakan', eyebrow: 'Rekod staf' },
 };
 const heading = computed(() => props.section ? titles[props.section] : { label: 'Akses modul', eyebrow: 'Ruang kerja cuti' });
-const submission = useForm({ leave_type: 'AL', start: '', end: '', session: 'FULL', reason: '', key: '' });
+const submission = useForm({ leave_type: 'AL', start: '', end: '', session: 'FULL', reason: '', key: '', attachment: null as File | null });
+watch(() => submission.leave_type, type => { if (type !== 'EL') submission.attachment = null; });
+function pickEvidence(event: Event) { submission.attachment = (event.target as HTMLInputElement).files?.[0] ?? null; }
 watch([() => submission.session, () => submission.start], ([session, start]) => {
     if (session !== 'FULL') submission.end = start;
 });
@@ -129,6 +131,10 @@ function submitRequest() {
                             <section class="space-y-4 border-t border-border pt-5">
                                 <h2 class="font-semibold">3. Maklumat tambahan</h2>
                                 <label class="block space-y-2 text-sm font-medium">{{ submission.leave_type === 'EL' ? 'Alasan kecemasan · wajib' : 'Alasan · jika berkaitan' }}<textarea v-model="submission.reason" :required="submission.leave_type === 'EL'" rows="3" maxlength="1000" class="block w-full resize-y rounded-lg border border-input bg-background px-3 py-2.5 text-sm" /></label>
+                                <label v-if="submission.leave_type === 'EL'" class="block space-y-2 text-sm font-medium">Dokumen sokongan (pilihan)
+                                    <input type="file" accept=".pdf,.jpg,.jpeg,.png" class="block w-full rounded-lg border border-input bg-background p-2 text-sm" @change="pickEvidence" />
+                                    <span class="block text-xs font-normal text-muted-foreground">PDF, JPG atau PNG, maksimum 2 MB untuk pembangunan sintetik sahaja. Tiada lampiran tidak menghalang permohonan.</span>
+                                </label>
                                 <p v-if="submission.leave_type === 'EL'" class="rounded-xl border border-amber-500/20 bg-amber-500/[0.07] p-4 text-sm leading-6"><strong>EL retrospektif:</strong> Pilih tarikh ketidakhadiran dalam tahun semasa.</p>
                             </section>
                             <p v-for="error in submission.errors" :key="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
