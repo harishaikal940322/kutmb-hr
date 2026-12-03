@@ -4,7 +4,7 @@ import { CalendarDays, ChevronDown, ClipboardList, FileText, ListChecks, UsersRo
 import { computed, nextTick, ref, watch } from 'vue';
 
 export type AnnualSection = 'apply' | 'requests' | 'approvals' | 'team' | 'staff';
-type NavigationSection = AnnualSection | 'calendar' | 'policy' | 'ledger' | 'reports' | 'year-end' | 'record' | 'adjustments' | 'settlements' | 'promotions';
+type NavigationSection = AnnualSection | 'calendar' | 'policy' | 'ledger' | 'reports' | 'year-end' | 'record' | 'adjustments' | 'settlements' | 'promotions' | 'corrections';
 export type AnnualAccess = {
     sections: AnnualSection[];
     module: boolean;
@@ -17,6 +17,7 @@ export type AnnualAccess = {
     can_manage_calendar: boolean;
     can_manage_policy: boolean;
     can_view_reports: boolean;
+    can_recover_corrections?: boolean;
     can_preview_year_end: boolean;
     can_record_on_behalf: boolean;
     can_manage_adjustments: boolean;
@@ -30,6 +31,7 @@ const catalog = {
     promotions: { label: 'Pelarasan kenaikan pangkat', icon: ListChecks, href: '/leave/annual/promotions' },
     adjustments: { label: 'Pelarasan baki', icon: SlidersHorizontal, href: '/leave/annual/adjustments' },
     ledger: { label: 'Baki & transaksi saya', icon: FileText, href: '/leave/annual/ledger' },
+    corrections: { label: 'Semakan pembetulan', icon: ListChecks, href: '/leave/annual/corrections' },
     reports: { label: 'Laporan & semakan HR', icon: ListChecks, href: '/leave/annual/reports' },
     'year-end': { label: 'Tutup tahun & kredit tahunan', icon: CalendarDays, href: '/leave/annual/year-end' },
     record: { label: 'Rekod bagi pihak staf', icon: ClipboardList, href: '/leave/annual/record' },
@@ -46,6 +48,7 @@ const groups = computed(() => {
     if (props.access.can_manage_calendar) management.push('calendar');
     if (props.access.can_manage_policy) management.push('policy');
     if (props.access.can_view_reports) management.push('reports');
+    if (props.access.can_recover_corrections) management.push('corrections');
     if (props.access.can_preview_year_end) management.push('year-end');
     if (props.access.can_record_on_behalf) management.push('record');
     if (props.access.can_manage_promotions) management.push('promotions');
