@@ -14,10 +14,10 @@ class CalendarPendingReconciliation
 {
     private const PENDING = ['WAITING_UNIT_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_FINAL', 'WAITING_SECRETARY_FINAL'];
 
-    public function plan(stdClass $draft, bool $changed): array
+    public function plan(stdClass $draft, array $changedDates): array
     {
         $empty = ['plans' => [], 'reason' => null];
-        if (! $changed) {
+        if ($changedDates === []) {
             return $empty;
         }
         $today = now('Asia/Kuala_Lumpur')->toDateString();
@@ -29,23 +29,47 @@ class CalendarPendingReconciliation
         if ((clone $active)->whereNull('intent.revision_id')->exists()) {
             return [...$empty, 'reason' => 'Rekod aktif tanpa julat asal memerlukan semakan HR.'];
         }
-        $rows = (clone $active)->where('intent.starts_on', '<=', $draft->effective_to)->where('intent.ends_on', '>=', $draft->effective_from)
-            ->orderBy('r.id')->get(['r.id', 'r.request_key', 'r.status', 'r.leave_type', 'r.current_step_order', 'r.attendance_review_required',
+        $rows = (clone $active)->where(function ($query) use ($changedDates): void {
+                foreach ($changedDates as $date) {
+                    $query->orWhere(fn ($range) => $range->where('intent.starts_on','<=',$date)->where('intent.ends_on','>=',$date));
+                }
+            })->orderBy('r.id')->get(['r.id', 'r.request_key', 'r.status', 'r.leave_type', 'r.current_step_order', 'r.attendance_review_required',
                 'r.employee_id', 'r.requester_user_id', 'rev.id as revision_id', 'rev.revision', 'rev.reservation_id',
                 'rev.reason', 'rev.is_short_notice_emergency', 'rev.notice_working_days_min', 'rev.notice_working_days_max',
                 'intent.starts_on', 'intent.ends_on', 'intent.session_mode']);
-        $historicalKeys = DB::table('leave_calendar_usage_snapshots as snapshot')
+        $unknownHistory = DB::table('leave_calendar_usage_snapshots as snapshot')
             ->join('leave_employee_history_markers as marker', 'marker.id', '=', 'snapshot.history_marker_id')
             ->leftJoin('leave_requests as r', 'r.request_key', '=', 'marker.request_key')
-            ->whereBetween('snapshot.leave_date', [$draft->effective_from, $draft->effective_to])
-            ->where(fn ($q) => $q->whereNull('r.id')->orWhereNotIn('r.status', ['REJECTED', 'CANCELLED']))
-            ->distinct()->pluck('marker.request_key');
-        if ($historicalKeys->diff($rows->pluck('request_key'))->isNotEmpty()) {
-            return [...$empty, 'reason' => 'Sejarah penggunaan kalendar tidak sepadan dengan permohonan aktif.'];
+            ->whereIn('snapshot.leave_date', $changedDates)->whereNull('r.id')->exists();
+        if ($unknownHistory) {
+            return [...$empty, 'reason' => 'Sejarah pada tarikh pindaan tidak sepadan dengan permohonan yang diketahui.'];
+        }
+        // Historical revisions remain immutable. A live revision whose original range
+        // does not intersect any changed date does not need a replacement reservation.
+        // A recorded live session outside its original range is inconsistent, not harmless.
+        $outsideIntent = (clone $active)->whereExists(function ($q) use ($changedDates): void {
+            $q->selectRaw('1')->from('leave_request_days as day')
+                ->whereColumn('day.revision_id','rev.id')->whereIn('day.leave_date',$changedDates)
+                ->where(fn ($q) => $q->whereColumn('day.leave_date','<','intent.starts_on')->orWhereColumn('day.leave_date','>','intent.ends_on'));
+        })->exists();
+        if ($outsideIntent) {
+            return [...$empty, 'reason' => 'Sesi semasa pada tarikh pindaan berada di luar julat asal. Semakan HR diperlukan.'];
         }
         $holidays = DB::table('leave_calendar_days')->where('calendar_version_id', $draft->id)->whereNull('cancelled_at')->whereNull('cancelled_by')->pluck('date')->all();
         $plans = [];
         foreach ($rows as $row) {
+            $dates = array_values(array_filter($changedDates, fn ($date) => $date >= $row->starts_on && $date <= $row->ends_on));
+            try {
+                $working = array_filter($dates, function ($date): bool {
+                    $schedule = app(ConfirmedVersionLookup::class)->workingScheduleFor($date);
+                    return in_array((int) (new DateTimeImmutable($date))->format('N'), $schedule->working_weekdays, true);
+                });
+            } catch (\RuntimeException) {
+                return [...$empty, 'reason' => 'Jadual bekerja pada tarikh pindaan tidak lengkap.'];
+            }
+            if ($working === [] && ! DB::table('leave_request_days')->where('revision_id',$row->revision_id)->whereIn('leave_date',$dates)->exists()) {
+                continue; // Non-working dates with no recorded sessions cannot affect this request.
+            }
             if ($row->leave_type !== 'AL' || ! in_array($row->status, self::PENDING, true)
                 || (int) $row->current_step_order !== 1 || (bool) $row->attendance_review_required
                 || $row->starts_on <= $today || $row->starts_on < $draft->effective_from || $row->ends_on > $draft->effective_to

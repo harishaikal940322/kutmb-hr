@@ -7,31 +7,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use stdClass;
 
-/** Bounded supersession: only where no active leave reconciliation is needed. */
+/** Calendar supersession with bounded, atomic pending reconciliation. */
 class CalendarAmendmentActivation
 {
-    public function assess(stdClass $draft, stdClass $base, int $guardCount, bool $changed): array
+    public function assess(stdClass $draft, stdClass $base, array $changedDates): array
     {
-        $reason = null;
-        $pending = app(CalendarPendingReconciliation::class)->plan($draft, $changed);
-        if ($changed && $pending['reason'] !== null) {
-            $reason = $pending['reason'];
-        } elseif (! $changed && $guardCount > 0) {
-            $reason = 'Rekod aktif atau sejarah yang tidak dapat disahkan wujud dalam tempoh pindaan. Rekonsiliasi diperlukan sebelum pengaktifan.';
-        }
-        $active = DB::table('leave_requests as request')
-            ->leftJoin('leave_request_revisions as revision', fn ($join) => $join->on('revision.request_id', '=', 'request.id')->on('revision.revision', '=', 'request.current_revision'))
-            ->leftJoin('leave_request_range_intents as intent', 'intent.revision_id', '=', 'revision.id')
-            ->whereNotIn('request.status', ['REJECTED', 'CANCELLED']);
-        if (! $changed && (clone $active)->whereNotNull('intent.revision_id')->where('intent.starts_on', '<=', $draft->effective_to)
-            ->where('intent.ends_on', '>=', $draft->effective_from)->exists()) {
-            $reason = 'Permohonan aktif mempunyai julat asal dalam tempoh pindaan. Rekonsiliasi diperlukan.';
-        }
-        // Legacy requests can omit holiday boundaries. On changed holiday dates,
-        // conservatively block unknown original intent rather than assume no impact.
-        if ($changed && (clone $active)->whereNull('intent.revision_id')->exists()) {
-            $reason = 'Terdapat permohonan bukan terminal tanpa julat asal yang dapat disahkan. Impak tidak boleh dipastikan; rujuk HR.';
-        }
+        $pending = app(CalendarPendingReconciliation::class)->plan($draft, $changedDates);
+        $reason = $pending['reason'];
         if (DB::table('leave_calendar_supersessions')->where('source_version_id', $base->id)->exists()) {
             $reason = 'Versi asal telah diganti. Cipta pindaan daripada versi yang masih aktif.';
         }
@@ -72,7 +54,7 @@ class CalendarAmendmentActivation
                 || ! hash_equals($preview['preview_token'], $token)) {
                 throw ValidationException::withMessages(['preview_token' => $preview['reason'] ?? $preview['activation_reason'] ?? 'Pratonton berubah. Muat semula dan sahkan sekali lagi.']);
             }
-            $pending = app(CalendarPendingReconciliation::class)->plan($draft, $preview['added'] !== [] || $preview['removed'] !== []);
+            $pending = app(CalendarPendingReconciliation::class)->plan($draft, [...$preview['added'], ...$preview['removed']]);
             if ($pending['reason'] !== null) {
                 throw ValidationException::withMessages(['preview_token' => $pending['reason']]);
             }

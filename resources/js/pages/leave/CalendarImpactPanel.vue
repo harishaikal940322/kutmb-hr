@@ -75,7 +75,7 @@ onUnmounted(() => controller?.abort());
         <template v-else-if="data">
             <p class="text-sm">Versi asal: <strong>{{ data.baseline?.label }}</strong> <span class="text-xs text-muted-foreground">{{ data.baseline?.linked ? '· Pautan pindaan direkodkan' : '· Padanan tempoh sahaja (rekod lama)' }}</span></p>
             <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div v-for="item in [{label:'Cuti ditambah',value:data.added.length},{label:'Cuti dibuang',value:data.removed.length},{label:'Calon semakan',value:data.total},{label:'Rekod dalam guard',value:data.guard_count}]" :key="item.label" class="rounded-lg border border-border p-3">
+                <div v-for="item in [{label:'Cuti ditambah',value:data.added.length},{label:'Cuti dibuang',value:data.removed.length},{label:'Calon semakan',value:data.total},{label:'Rekod pada tarikh pindaan',value:data.guard_count}]" :key="item.label" class="rounded-lg border border-border p-3">
                     <p class="text-xs text-muted-foreground">{{ item.label }}</p><p class="text-xl font-semibold tabular-nums">{{ item.value }}</p>
                 </div>
             </div>
@@ -115,7 +115,7 @@ onUnmounted(() => controller?.abort());
                 </div>
                 <CompactTablePagination label="Halaman calon semakan" :total="data.total" :page="page" :page-size="10" :busy="busy" @change="load" />
             </div>
-            <p class="text-xs text-muted-foreground">Preview menggunakan julat asal jika tersedia, atau julat sesi untuk rekod lama. Ini bukan jumlah refund. Rekod lama tanpa julat asal, pembatalan separa, penggunaan sebenar dan sumber baki perlu disahkan sebelum pengiraan muktamad. Guard turut mengambil kira sejarah versi; jumlahnya boleh berbeza daripada calon semakan.</p>
+            <p class="text-xs text-muted-foreground">Preview menggunakan julat asal jika tersedia, atau julat sesi untuk rekod lama. Ini bukan jumlah refund. Rekod lama tanpa julat asal, pembatalan separa, penggunaan sebenar dan sumber baki perlu disahkan sebelum pengiraan muktamad. Guard menyemak sejarah pada tarikh yang berubah; jumlahnya boleh berbeza daripada calon semakan. Rekod di luar tarikh pindaan tidak menghalang pengaktifan jika julat asal dapat disahkan.</p>
             <form class="space-y-3 rounded-lg border border-border p-3" @submit.prevent="activate">
                 <h4 class="font-semibold">Pengaktifan pindaan</h4>
                 <p class="text-xs text-muted-foreground">Pindaan boleh diaktifkan tanpa konflik atau bersama rekonsiliasi AL masa hadapan di peringkat pertama yang disokong. Versi asal dan sejarah dikekalkan.</p>

@@ -68,10 +68,10 @@ class CalendarImpactPreview
             $guardCount = DB::table('leave_calendar_usage_snapshots as snapshot')
                 ->join('leave_employee_history_markers as marker', 'marker.id', '=', 'snapshot.history_marker_id')
                 ->leftJoin('leave_requests as request', 'request.request_key', '=', 'marker.request_key')
-                ->whereBetween('snapshot.leave_date', [$draft->effective_from, $draft->effective_to])
+                ->whereIn('snapshot.leave_date', $changed)
                 ->where(fn ($query) => $query->whereNull('request.id')->orWhereNotIn('request.status', ['REJECTED', 'CANCELLED']))
                 ->distinct()->count('marker.request_key');
-            $assessment = app(CalendarAmendmentActivation::class)->assess($draft, $base, $guardCount, $changed !== []);
+            $assessment = app(CalendarAmendmentActivation::class)->assess($draft, $base, $changed);
             $result = [...$empty, 'baseline' => ['id' => (int) $base->id, 'label' => $base->label, 'linked' => $lineage !== null],
                 'added' => $added, 'removed' => $removed, 'guard_count' => $guardCount, ...$assessment];
             if ($changed === []) {
