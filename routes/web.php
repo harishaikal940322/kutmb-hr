@@ -117,6 +117,7 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class])->prefix('leave
         ->middleware(['permission:leave.reports.view', 'permission:leave.attendance.review'])->name('leave.annual.corrections.recover');
     Route::get('/correction-notices', [CorrectionRecoveryController::class, 'notices'])->name('leave.annual.correction-notices');
     Route::post('/correction-notices/{notice}/read', [CorrectionRecoveryController::class, 'read'])->whereNumber('notice')->name('leave.annual.correction-notices.read');
+    Route::post('/calendar-notices/{notice}/read', [CorrectionRecoveryController::class, 'readCalendar'])->whereNumber('notice')->name('leave.annual.calendar-notices.read');
     Route::get('/reports', [AnnualLeaveOperationsController::class, 'reports'])->middleware('permission:leave.reports.view')->name('leave.annual.reports');
     Route::post('/reports/reviews/{review}/outcome', [AnnualLeaveOperationsController::class, 'recordReviewOutcome'])->whereNumber('review')->middleware(['permission:leave.reports.view', 'permission:leave.attendance.review'])->name('leave.annual.reviews.outcome');
     Route::get('/year-end', [AnnualLeaveOperationsController::class, 'yearEnd'])->middleware('permission:leave.year-end.preview')->name('leave.annual.year-end');

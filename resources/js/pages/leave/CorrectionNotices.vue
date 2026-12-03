@@ -2,23 +2,23 @@
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import CompactTablePagination from '@/components/CompactTablePagination.vue';
-type Notice = { id:number; event:string; request_reference:string; message:string; created_at:string; read_at:string|null };
+type Notice = { notice_source:'calendar'|'correction'; id:number; event:string; request_reference:string; message:string; created_at:string; read_at:string|null };
 const props = defineProps<{ notices:{data:Notice[];total:number;current_page:number;per_page:number} }>();
 const form = useForm({});
 const busy = ref(false);
-const labels:Record<string,string> = { RETURNED:'Perlu pembetulan',REMINDER:'Peringatan',REVIEW:'Semakan HR',CLOSED:'Penutupan sistem' };
-function read(id:number) { form.post('/leave/annual/correction-notices/'+id+'/read',{preserveScroll:true}); }
+const labels:Record<string,string> = { RETURNED:'Perlu pembetulan',REMINDER:'Peringatan',REVIEW:'Semakan HR',CLOSED:'Penutupan sistem',CALENDAR_RECALCULATED:'Pengiraan semula cuti',CALENDAR_ACTION_REQUIRED:'Tindakan kelulusan',CALENDAR_ACTION_REASSIGNED:'Tindakan dipindahkan' };
+function read(row:Notice) { form.post('/leave/annual/'+(row.notice_source==='calendar'?'calendar-notices':'correction-notices')+'/'+row.id+'/read',{preserveScroll:true}); }
 function load(page:number) { router.get('/leave/annual/correction-notices',{page},{preserveScroll:true,onStart:()=>busy.value=true,onFinish:()=>busy.value=false}); }
 </script>
 <template>
-    <Head title="Notifikasi pembetulan" />
+    <Head title="Notifikasi Cuti Tahunan" />
     <main class="mx-auto w-full max-w-6xl space-y-4 p-4 sm:p-6">
-        <h1 class="text-2xl font-semibold">Notifikasi pembetulan cuti</h1>
-        <p class="text-sm text-muted-foreground">Peti masuk peribadi untuk pemulangan, peringatan, semakan dan penutupan permohonan.</p>
+        <h1 class="text-2xl font-semibold">Notifikasi Cuti Tahunan</h1>
+        <p class="text-sm text-muted-foreground">Peti masuk peribadi untuk pembetulan, peringatan, penutupan dan rekonsiliasi kalendar.</p>
         <section class="overflow-hidden rounded-xl border border-border bg-card">
-            <div tabindex="0" role="region" aria-label="Notifikasi pembetulan" class="overflow-x-auto">
+            <div tabindex="0" role="region" aria-label="Notifikasi Cuti Tahunan" class="overflow-x-auto">
                 <table class="w-full min-w-[40rem] text-left text-sm"><thead class="bg-secondary text-secondary-foreground"><tr><th class="px-3 py-2">Rujukan</th><th class="px-3 py-2">Notifikasi</th><th class="px-3 py-2">Tarikh MYT</th><th class="px-3 py-2">Tindakan</th></tr></thead><tbody class="divide-y divide-border">
-                    <tr v-for="row in notices.data" :key="row.id"><td class="px-3 py-2">{{ row.request_reference }}</td><td class="px-3 py-2"><span class="block font-semibold">{{ labels[row.event] ?? row.event }}</span><span class="whitespace-pre-wrap break-words">{{ row.message }}</span></td><td class="px-3 py-2">{{ row.created_at }}</td><td class="px-3 py-2"><button type="button" :disabled="form.processing || !!row.read_at" class="text-primary disabled:opacity-50" @click="read(row.id)">{{ row.read_at ? 'Dibaca' : 'Tandakan dibaca' }}</button></td></tr>
+                    <tr v-for="row in notices.data" :key="row.notice_source+':'+row.id"><td class="px-3 py-2">{{ row.request_reference }}</td><td class="px-3 py-2"><span class="block font-semibold">{{ labels[row.event] ?? row.event }}</span><span class="whitespace-pre-wrap break-words">{{ row.message }}</span></td><td class="px-3 py-2">{{ row.created_at }}</td><td class="px-3 py-2"><button type="button" :disabled="form.processing || !!row.read_at" class="text-primary disabled:opacity-50" @click="read(row)">{{ row.read_at ? 'Dibaca' : 'Tandakan dibaca' }}</button></td></tr>
                     <tr v-if="!notices.data.length"><td colspan="4" class="p-4 text-muted-foreground">Tiada notifikasi.</td></tr>
                 </tbody></table>
             </div>

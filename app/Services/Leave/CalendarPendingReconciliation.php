@@ -47,7 +47,7 @@ class CalendarPendingReconciliation
         $plans = [];
         foreach ($rows as $row) {
             if ($row->leave_type !== 'AL' || ! in_array($row->status, self::PENDING, true)
-                || (int) $row->current_step_order !== 1 || (bool) $row->attendance_review_required || (int) $row->revision !== 1
+                || (int) $row->current_step_order !== 1 || (bool) $row->attendance_review_required
                 || $row->starts_on <= $today || $row->starts_on < $draft->effective_from || $row->ends_on > $draft->effective_to
                 || substr($row->starts_on, 0, 4) !== $year || substr($row->ends_on, 0, 4) !== $year
                 || DB::table('leave_workflow_actions')->where('revision_id', $row->revision_id)->exists()) {
@@ -140,11 +140,29 @@ class CalendarPendingReconciliation
                 'current_revision' => $number, 'current_step_order' => 1,
                 'status' => app(LeaveWorkflowTransitionPlanner::class)->statusForStage($route[0]['stage_code']), 'updated_at' => now(),
             ]);
+            $this->notify($caseId, (int) $r['requester_user_id'], 'CALENDAR_RECALCULATED', $r['request_key'],
+                'Jumlah cuti anda dikira semula daripada '.(count($plan['old']) / 2).' kepada '.(count($plan['new']) / 2).' hari selepas pindaan kalendar. Semak Permohonan Saya.');
+            $this->notify($caseId, (int) $route[0]['assignee_user_id'], 'CALENDAR_ACTION_REQUIRED', $r['request_key'],
+                'Permohonan cuti telah dikira semula selepas pindaan kalendar. Semak tindakan dalam Sokongan & Kelulusan.');
+            $oldAssignee = DB::table('leave_approval_steps')->where('revision_id', $r['revision_id'])->where('step_order', 1)->value('assignee_user_id');
+            if ($oldAssignee !== null && (int) $oldAssignee !== (int) $route[0]['assignee_user_id']) {
+                $this->notify($caseId, (int) $oldAssignee, 'CALENDAR_ACTION_REASSIGNED', $r['request_key'],
+                    'Tindakan bagi versi terdahulu tidak lagi diperlukan selepas pindaan kalendar.');
+            }
             AuditEvent::query()->create([
                 'occurred_at' => now(), 'actor_id' => $actorId, 'action_code' => 'leave.calendar.pending_reconciled',
                 'target_ref' => 'leave_request:'.$r['id'], 'outcome' => 'SUCCESS',
                 'metadata' => ['source' => 'calendar_reconciliation', 'correlation_id' => $key],
             ]);
         }
+    }
+
+    private function notify(int $caseId, int $recipient, string $event, string $reference, string $message): void
+    {
+        DB::table('leave_calendar_notices')->insert([
+            'case_id' => $caseId, 'recipient_id' => $recipient, 'event' => $event,
+            'request_reference' => $reference, 'message' => $message,
+            'created_at' => now('Asia/Kuala_Lumpur')->format('Y-m-d H:i:s'),
+        ]);
     }
 }

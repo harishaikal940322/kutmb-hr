@@ -88,10 +88,23 @@ class CorrectionRecoveryController extends Controller
 
     public function notices(Request $request): Response
     {
+        $actor = $request->user()->id;
+        $columns = ['id', 'event', 'request_reference', 'message', 'created_at', 'read_at'];
+        $correction = DB::table('leave_correction_notices')->where('recipient_id', $actor)
+            ->select($columns)->selectRaw("'correction' AS notice_source");
+        $calendar = DB::table('leave_calendar_notices')->where('recipient_id', $actor)
+            ->select($columns)->selectRaw("'calendar' AS notice_source");
         return Inertia::render('leave/CorrectionNotices', [
-            'notices' => DB::table('leave_correction_notices')->where('recipient_id', $request->user()->id)
-                ->orderByDesc('id')->paginate(15),
+            'notices' => DB::query()->fromSub($correction->unionAll($calendar), 'notices')
+                ->orderByDesc('created_at')->orderBy('notice_source')->orderByDesc('id')->paginate(15),
         ]);
+    }
+
+    public function readCalendar(Request $request, int $notice): RedirectResponse
+    {
+        DB::table('leave_calendar_notices')->where('recipient_id', $request->user()->id)
+            ->where('id', $notice)->whereNull('read_at')->update(['read_at' => now('Asia/Kuala_Lumpur')->format('Y-m-d H:i:s')]);
+        return back();
     }
 
     public function read(Request $request, int $notice): RedirectResponse

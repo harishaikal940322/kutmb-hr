@@ -50,6 +50,8 @@ class HandleInertiaRequests extends Middleware
             'correctionNoticeCount' => fn () => $request->user() !== null && app()->environment(['local', 'testing'])
                 && \Illuminate\Support\Facades\Schema::hasTable('leave_correction_notices')
                 ? \Illuminate\Support\Facades\DB::table('leave_correction_notices')->where('recipient_id', $request->user()->id)->whereNull('read_at')->count()
+                    + (\Illuminate\Support\Facades\Schema::hasTable('leave_calendar_notices')
+                        ? \Illuminate\Support\Facades\DB::table('leave_calendar_notices')->where('recipient_id', $request->user()->id)->whereNull('read_at')->count() : 0)
                 : null,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];

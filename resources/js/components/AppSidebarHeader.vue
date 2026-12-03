@@ -29,7 +29,7 @@ withDefaults(
             </div>
         </div>
         <div class="flex shrink-0 items-center gap-2">
-            <Link v-if="page.props.correctionNoticeCount != null" href="/leave/annual/correction-notices" class="relative flex size-10 items-center justify-center rounded-lg hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" :aria-label="'Notifikasi pembetulan, '+page.props.correctionNoticeCount+' belum dibaca'" title="Notifikasi pembetulan">
+            <Link v-if="page.props.correctionNoticeCount != null" href="/leave/annual/correction-notices" class="relative flex size-10 items-center justify-center rounded-lg hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" :aria-label="'Notifikasi Cuti Tahunan, '+page.props.correctionNoticeCount+' belum dibaca'" title="Notifikasi Cuti Tahunan">
                 <Bell class="size-5" aria-hidden="true" />
                 <span v-if="page.props.correctionNoticeCount > 0" class="absolute -right-1 -top-1 min-w-5 rounded-full bg-primary px-1 text-center text-xs text-primary-foreground">{{ Math.min(page.props.correctionNoticeCount,99) }}{{ page.props.correctionNoticeCount>99?'+':'' }}</span>
             </Link>
