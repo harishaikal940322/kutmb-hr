@@ -92,19 +92,19 @@ class CalendarImpactPreview
                 })
                 ->orderBy('request.id')
                 ->select(['request.id', 'request.request_key', 'request.status', 'request.leave_type',
-                    'revision.id as revision_id', 'revision.requested_units', 'intent.session_mode'])
+                    'revision.id as revision_id', 'revision.requested_units', 'revision.reservation_id', 'intent.session_mode'])
                 ->selectRaw('COALESCE(intent.starts_on, period.starts_on) AS starts_on, COALESCE(intent.ends_on, period.ends_on) AS ends_on');
             $total = (clone $candidates)->count();
             $page = min($page, max(1, (int) ceil($total / 10)));
             $records = $candidates->forPage($page, 10)->get();
             $slots = DB::table('leave_request_days')->whereIn('revision_id', $records->pluck('revision_id'))
                 ->whereIn('leave_date', $added)->get(['revision_id', 'leave_date', 'session_code'])->groupBy('revision_id');
-            $rows = $records->map(function ($row) use ($slots, $removed): array {
+            $rows = $records->map(function ($row) use ($slots, $removed, $added): array {
                 $newHolidaySlots = $slots->get($row->revision_id, collect())->count();
                 $removedWithin = array_values(array_filter($removed, fn ($date) => $date >= $row->starts_on && $date <= $row->ends_on));
                 $action = match (true) {
                     in_array($row->status, ['REJECTED', 'CANCELLED'], true) => 'history',
-                    $row->status === 'WAITING_CANCELLATION' => 'defer',
+                    in_array($row->status, ['WAITING_CANCELLATION', 'IN_PROCESS_CANCELLATION'], true) => 'defer',
                     $row->leave_type === 'EL' => 'hr_review',
                     $row->status === 'DRAFT' => 'recalculate_draft',
                     $row->status === 'APPROVED' => 'hr_review',
@@ -128,7 +128,14 @@ class CalendarImpactPreview
                         // Missing schedule coverage: no guessed calculation.
                     }
                 }
+                $sourceEvidence = null;
+                if ($row->status === 'APPROVED') {
+                    $sourceEvidence = app(CalendarApprovedImpactEvidence::class)->inspect(
+                        (int) $row->reservation_id, (int) $row->revision_id, $added
+                    );
+                }
                 return [
+                    'approved_source_evidence' => $sourceEvidence,
                     'key' => $row->request_key, 'status' => $row->status, 'type' => $row->leave_type,
                     'start' => $row->starts_on, 'end' => $row->ends_on,
                     'recorded_units' => (int) $row->requested_units, 'new_holiday_units' => $newHolidaySlots,

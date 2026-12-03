@@ -7,6 +7,7 @@ type Impact = {
     key: string; status: string; type: string; start: string; end: string;
     recorded_units: number; new_holiday_units: number; removed_dates: string[]; action: string;
     range_known: boolean; session_mode: string | null; proposed_units: number | null;
+    approved_source_evidence: {date:string;session:string;bucket:string|null;source_year:number|null;state:string}[] | null;
 };
 type Preview = { baseline: { id: number; label: string; linked: boolean } | null; added: string[]; removed: string[];
     rows: Impact[]; total: number; page: number; guard_count: number; reason: string | null;
@@ -95,7 +96,18 @@ onUnmounted(() => controller?.abort());
                                 <td class="px-3 py-2 whitespace-nowrap">{{ row.start }}<span class="block text-xs text-muted-foreground">{{ row.end }}</span><span class="block text-xs text-muted-foreground">{{ row.range_known ? 'Julat asal · ' + row.session_mode : 'Julat sesi sahaja · rekod lama' }}</span></td>
                                 <td class="px-3 py-2 tabular-nums">{{ row.recorded_units / 2 }} → {{ row.proposed_units === null ? 'Semak' : row.proposed_units / 2 }}</td><td class="px-3 py-2 tabular-nums">{{ row.new_holiday_units / 2 }}</td>
                                 <td class="px-3 py-2 text-xs">{{ row.removed_dates.join(', ') || '—' }}</td>
-                                <td class="px-3 py-2">{{ actionLabels[row.action] ?? 'Semakan HR' }}</td>
+                                <td class="px-3 py-2">
+                                    {{ actionLabels[row.action] ?? 'Semakan HR' }}
+                                    <details v-if="row.approved_source_evidence?.length" class="mt-2 text-xs">
+                                        <summary class="cursor-pointer font-medium text-primary">Sumber sesi asal</summary>
+                                        <ul class="mt-1 space-y-1 text-muted-foreground">
+                                            <li v-for="slot in row.approved_source_evidence" :key="slot.date+slot.session">
+                                                {{ slot.date }} {{ slot.session }} · {{ slot.bucket ?? 'Sumber tidak lengkap' }} {{ slot.source_year ?? '' }} · {{ slot.state==='RELEASED'?'Sudah dilepaskan':slot.state==='REVIEW_REQUIRED'?'Semakan diperlukan':'Tidak dapat disahkan' }}
+                                            </li>
+                                        </ul>
+                                        <p class="mt-1 text-muted-foreground">Bukti sumber asal sahaja, bukan kelulusan refund.</p>
+                                    </details>
+                                </td>
                             </tr>
                             <tr v-if="!data.rows.length"><td colspan="7" class="px-3 py-4 text-muted-foreground">Tiada calon dalam julat sesi yang direkodkan. Ini bukan pengesahan bahawa tiada impak.</td></tr>
                         </tbody>
