@@ -140,6 +140,7 @@ class AnnualLeaveYearCloseService
         if ($employee === null || $annual === null || $next === null || $tabung === null) {
             throw new DomainException('Akaun kedua-dua tahun dan Tabung diperlukan.');
         }
+        if (ExitPositiveSettlementService::hasLivePayment($employeeId)) throw new DomainException('Penyelesaian positif menghalang pindahan tahun biasa.');
         if (DB::table('leave_annual_year_closes')->where('annual_account_id', $annual->id)->exists()) {
             throw new DomainException('Tutup tahun sudah direkodkan.');
         }

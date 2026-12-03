@@ -59,6 +59,7 @@ class LeaveAdjustmentService
 
                 return (int) $existing->id;
             }
+            if (ExitPositiveSettlementService::hasLivePayment((int)$employee->id)) throw new DomainException('Bukti penyelesaian positif sedang disemak atau baki telah ditutup. Rekonsiliasi khusus diperlukan.');
             if ($historical && DB::table('leave_balance_adjustments')->where('annual_account_id', $annual->id)
                 ->where('evidence_reference', $payload['evidence_reference'])->whereIn('status', ['PENDING', 'APPROVED'])->exists()) {
                 throw new DomainException('Rujukan bukti ini sudah digunakan untuk akaun sumber.');
@@ -121,6 +122,7 @@ class LeaveAdjustmentService
                 'decision_reason' => $reason, 'decided_at' => now(), 'updated_at' => now(),
             ];
             if ($data['decision'] === 'APPROVED') {
+                if (ExitPositiveSettlementService::hasLivePayment((int)$employee->id)) throw new DomainException('Penyelesaian positif menghalang posting pelarasan biasa.');
                 $current = (int) now('Asia/Kuala_Lumpur')->format('Y');
                 $historical = (int) $row->leave_year < $current;
                 if ((int) $row->leave_year > $current || (int) $annual->leave_year !== (int) $row->leave_year

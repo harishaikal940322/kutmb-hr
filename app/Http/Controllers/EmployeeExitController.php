@@ -160,9 +160,19 @@ class EmployeeExitController extends Controller
         if (DB::table('leave_active_slots')->where('employee_id',$employee->id)->whereIn('status',['ACTIVE','COMMITTED'])
             ->where('leave_date','>',$case->official_end)->exists()
             || DB::table('leave_requests as r')->join('leave_request_revisions as rev',fn ($j)=>$j->on('rev.request_id','=','r.id')->on('rev.revision','=','r.current_revision'))
-                ->join('leave_request_range_intents as intent','intent.revision_id','=','rev.id')->where('r.employee_id',$employee->id)
-                ->whereNotIn('r.status',['REJECTED','CANCELLED','WITHDRAWN'])->where('intent.ends_on','>',$case->official_end)->exists()) {
+                ->leftJoin('leave_request_range_intents as intent','intent.revision_id','=','rev.id')->where('r.employee_id',$employee->id)
+                ->whereNotIn('r.status',['REJECTED','CANCELLED','WITHDRAWN'])->where(fn($q)=>$q->whereNull('intent.revision_id')->orWhere('intent.ends_on','>',$case->official_end))->exists()) {
             return 'Permohonan cuti selepas tarikh tamat perlu diselesaikan dahulu.';
+        }
+        if ($employee->service_end!==$case->official_end) {
+            $year=(int)substr($case->official_end,0,4);
+            if (DB::table('leave_annual_year_closes as c')->join('leave_annual_accounts as a','a.id','=','c.annual_account_id')->where('a.employee_id',$employee->id)->where('a.leave_year','>=',$year)->exists()
+                || DB::table('leave_annual_accounts as a')->join('leave_ledger_entries as l','l.annual_account_id','=','a.id')->where('a.employee_id',$employee->id)->where('a.leave_year','>',$year)->exists()) {
+                return 'Tahun tertutup atau kredit tahun selepas tamat memerlukan rekonsiliasi HR.';
+            }
+            if (DB::table('leave_exit_settlements')->where('employee_id',$employee->id)->exists() || \App\Services\Leave\ExitPositiveSettlementService::hasLivePayment((int)$employee->id)) {
+                return 'Kes penyelesaian telah wujud. Rekonsiliasi dahulu.';
+            }
         }
         return null;
     }

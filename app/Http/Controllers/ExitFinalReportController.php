@@ -14,7 +14,7 @@ use Inertia\Response;
 
 class ExitFinalReportController extends Controller
 {
-    private function scope(Request $request,int $caseId): array
+    private function scope(Request $request,int $caseId,bool $allowRetired=false): array
     {
         abort_unless(DB::getDatabaseName()==='kutmb_hr_dev' && $request->user()->status==='ACTIVE'
             && ($request->user()->can('leave.settlement.prepare') || $request->user()->can('leave.settlement.confirm')),403);
@@ -25,16 +25,18 @@ class ExitFinalReportController extends Controller
         abort_if($case===null,404);
         $employee=DB::table('employees')->where('id',$case->employee_id)->lockForUpdate()->first();
         abort_if($employee===null || (int)$employee->user_id===(int)$request->user()->id,404);
-        abort_unless(DB::table('employee_exit_confirmations')->where('case_id',$caseId)->exists() && !DB::table('employee_exit_case_retirements')->where('case_id',$caseId)->exists(),409);
+        abort_unless(DB::table('employee_exit_confirmations')->where('case_id',$caseId)->exists() && ($allowRetired || !DB::table('employee_exit_case_retirements')->where('case_id',$caseId)->exists()),409);
         return [$case,$employee];
     }
 
     public function show(Request $request,int $caseId,ExitFinalReportService $service): Response
     {
         $data=DB::transaction(function () use ($request,$caseId,$service): array {
-            [$case,$employee]=$this->scope($request,$caseId);
+            [$case,$employee]=$this->scope($request,$caseId,true);
+            $retired=DB::table('employee_exit_case_retirements')->where('case_id',$caseId)->exists();
             $snapshot=null; $reason=null;
-            try { $snapshot=$service->snapshot($employee,$case); } catch (DomainException $e) { $reason=$e->getMessage(); }
+            if ($retired) $reason='Kes telah ditutup. Laporan ini untuk sejarah sahaja.';
+            else try { $snapshot=$service->snapshot($employee,$case); } catch (DomainException $e) { $reason=$e->getMessage(); }
             $confirmed=$this->currentConfirmation($caseId);
             $amendable=$confirmed!==null && $snapshot!==null && ! $this->hasSettlement($employee->id);
             $confirmedRow=$confirmed===null?null:DB::table('employee_exit_final_reports')->where('id',$confirmed->report_id)->where('case_id',$caseId)->first();
@@ -42,7 +44,7 @@ class ExitFinalReportController extends Controller
             $canPrepareSettlement=$request->user()->can('leave.settlement.prepare') && $confirmedRow!==null && $link===null
                 && $snapshot!==null && $snapshot['annual_projected']<0 && ! \App\Services\Leave\ExitPositiveSettlementService::hasLivePayment((int)$employee->id) && hash_equals($confirmedRow->snapshot_hash,$service->fingerprint($snapshot));
             $reports=DB::table('employee_exit_final_reports')->where('case_id',$caseId)->orderByDesc('id')->paginate(10)
-                ->through(function ($row) use ($service,$snapshot,$confirmed,$request,$amendable): array {
+                ->through(function ($row) use ($service,$snapshot,$confirmed,$request,$amendable,$retired): array {
                     $amendment=DB::table('employee_exit_report_amendments')->where('report_id',$row->id)->first();
                     $historicallyConfirmed=DB::table('employee_exit_report_confirmations')->where('report_id',$row->id)->exists() || DB::table('employee_exit_report_amendment_confirmations')->where('report_id',$row->id)->exists();
                     return ['id'=>$row->id,'created_at'=>$row->created_at,'attendance_reference'=>$row->attendance_reference,
@@ -51,11 +53,11 @@ class ExitFinalReportController extends Controller
                         'confirmed'=>$confirmed!==null && (int)$confirmed->report_id===(int)$row->id,'superseded'=>$historicallyConfirmed && (int)$confirmed->report_id!==(int)$row->id,
                         'amendment_reason'=>$amendment->reason??null,'previous_report_id'=>$amendment->previous_report_id??null,
                         'current'=>$snapshot!==null && hash_equals($row->snapshot_hash,$service->fingerprint($snapshot)),
-                        'can_confirm'=>($confirmed===null ? $amendment===null : ($amendable && $amendment!==null && (int)$amendment->previous_report_id===(int)$confirmed->report_id)) && $request->user()->can('leave.settlement.confirm') && (int)$row->prepared_by!==(int)$request->user()->id];
+                        'can_confirm'=>!$retired && ($confirmed===null ? $amendment===null : ($amendable && $amendment!==null && (int)$amendment->previous_report_id===(int)$confirmed->report_id)) && $request->user()->can('leave.settlement.confirm') && (int)$row->prepared_by!==(int)$request->user()->id];
                 });
             return ['caseId'=>$caseId,'displayName'=>$employee->display_name,'officialEnd'=>$case->official_end,'snapshot'=>$snapshot,
                 'token'=>$snapshot===null?null:$service->fingerprint($snapshot),'reason'=>$reason,'reports'=>$reports,
-                'canPrepare'=>$request->user()->can('leave.settlement.prepare') && ($confirmed===null || $amendable),'confirmedReportId'=>$confirmed->report_id??null,
+                'retired'=>$retired,'canPrepare'=>!$retired && $request->user()->can('leave.settlement.prepare') && ($confirmed===null || $amendable),'confirmedReportId'=>$confirmed->report_id??null,
                 'confirmationReference'=>$confirmed->reference??null,'linkedSettlementId'=>$link->settlement_id??null,
                 'canPrepareSettlement'=>$canPrepareSettlement];
         },3);

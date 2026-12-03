@@ -47,6 +47,7 @@ class LeaveBalanceTransactionService
                 throw new DomainException('Annual and Tabung accounts must exist and belong to the same employee.');
             }
             $employee = DB::table('employees')->where('id', $annualCandidate->employee_id)->lockForUpdate()->first();
+            if ($employee!==null && ExitPositiveSettlementService::hasLivePayment((int)$employee->id)) throw new DomainException('Penyelesaian positif menghalang tempahan baharu.');
             $slotYears = array_values(array_unique(array_map(fn (array $slot): int => (int) substr($slot['date'], 0, 4), $slots)));
             sort($slotYears, SORT_NUMERIC);
             $annualAccounts = DB::table('leave_annual_accounts')->where('employee_id', $annualCandidate->employee_id)
