@@ -32,7 +32,7 @@ class EmployeeExitChangeController extends Controller
     private function impact(object $employee,object $case,?string $end): ?string
     {
         if ($employee->service_end!==$case->official_end) return 'Tarikh profil tidak lagi sepadan.';
-        if (DB::table('leave_exit_settlements')->where('employee_id',$employee->id)->exists()) return 'Penyelesaian baki sudah wujud; rekonsiliasi transaksi diperlukan sebelum pindaan.';
+        if (DB::table('leave_exit_settlements')->where('employee_id',$employee->id)->exists() || \App\Services\Leave\ExitPositiveSettlementService::hasLivePayment((int)$employee->id)) return 'Penyelesaian baki sudah wujud; rekonsiliasi transaksi diperlukan sebelum pindaan.';
         $firstYear=(int)substr(min($case->official_end,$end??$case->official_end),0,4);
         if (DB::table('leave_annual_year_closes as c')->join('leave_annual_accounts as a','a.id','=','c.annual_account_id')->where('a.employee_id',$employee->id)->where('a.leave_year','>=',$firstYear)->exists()) return 'Akaun tahun terjejas sudah ditutup.';
         if ($end===null) return null;

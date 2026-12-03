@@ -201,6 +201,9 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:hr.
             Route::get('/exits/{caseId}/changes', [\App\Http\Controllers\EmployeeExitChangeController::class, 'show'])->whereNumber('caseId');
             Route::post('/exits/{caseId}/changes', [\App\Http\Controllers\EmployeeExitChangeController::class, 'store'])->middleware('permission:leave.settlement.prepare')->whereNumber('caseId');
             Route::post('/exits/{caseId}/changes/{change}/decide', [\App\Http\Controllers\EmployeeExitChangeController::class, 'decide'])->middleware('permission:leave.settlement.confirm')->whereNumber(['caseId','change']);
+            Route::get('/exits/{caseId}/positive-settlement', [\App\Http\Controllers\ExitPositiveSettlementController::class, 'show'])->whereNumber('caseId');
+            Route::post('/exits/{caseId}/positive-settlement', [\App\Http\Controllers\ExitPositiveSettlementController::class, 'store'])->middleware('permission:leave.settlement.prepare')->whereNumber('caseId');
+            Route::post('/exits/{caseId}/positive-settlement/{payment}/decide', [\App\Http\Controllers\ExitPositiveSettlementController::class, 'decide'])->middleware('permission:leave.settlement.confirm')->whereNumber(['caseId','payment']);
             Route::get('/exits/{caseId}/final-report', [\App\Http\Controllers\ExitFinalReportController::class, 'show'])->whereNumber('caseId')->name('exits.final-report');
             Route::post('/exits/{caseId}/final-report', [\App\Http\Controllers\ExitFinalReportController::class, 'prepare'])->middleware('permission:leave.settlement.prepare')->whereNumber('caseId');
             Route::post('/exits/{caseId}/final-report/settlement', [\App\Http\Controllers\ExitFinalReportController::class, 'prepareSettlement'])->middleware('permission:leave.settlement.prepare')->whereNumber('caseId');

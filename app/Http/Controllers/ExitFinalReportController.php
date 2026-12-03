@@ -40,7 +40,7 @@ class ExitFinalReportController extends Controller
             $confirmedRow=$confirmed===null?null:DB::table('employee_exit_final_reports')->where('id',$confirmed->report_id)->where('case_id',$caseId)->first();
             $link=$confirmedRow===null?null:DB::table('employee_exit_report_settlements')->where('report_id',$confirmedRow->id)->first();
             $canPrepareSettlement=$request->user()->can('leave.settlement.prepare') && $confirmedRow!==null && $link===null
-                && $snapshot!==null && $snapshot['annual_projected']<0 && hash_equals($confirmedRow->snapshot_hash,$service->fingerprint($snapshot));
+                && $snapshot!==null && $snapshot['annual_projected']<0 && ! \App\Services\Leave\ExitPositiveSettlementService::hasLivePayment((int)$employee->id) && hash_equals($confirmedRow->snapshot_hash,$service->fingerprint($snapshot));
             $reports=DB::table('employee_exit_final_reports')->where('case_id',$caseId)->orderByDesc('id')->paginate(10)
                 ->through(function ($row) use ($service,$snapshot,$confirmed,$request,$amendable): array {
                     $amendment=DB::table('employee_exit_report_amendments')->where('report_id',$row->id)->first();
@@ -190,7 +190,7 @@ class ExitFinalReportController extends Controller
 
     private function hasSettlement(int $employeeId): bool
     {
-        return DB::table('leave_exit_settlements')->where('employee_id',$employeeId)->exists();
+        return DB::table('leave_exit_settlements')->where('employee_id',$employeeId)->exists() || \App\Services\Leave\ExitPositiveSettlementService::hasLivePayment($employeeId);
     }
 
     private function audit(Request $request,int $report,string $action): void

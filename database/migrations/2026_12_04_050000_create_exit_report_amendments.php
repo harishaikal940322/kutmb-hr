@@ -12,10 +12,10 @@ return new class extends Migration {
         });
         Schema::create('employee_exit_report_amendment_confirmations',function(Blueprint $t): void {
             $t->id();
-            $t->foreignId('report_id')->unique()->constrained('employee_exit_final_reports')->restrictOnDelete();
-            $t->foreignId('case_id')->constrained('employee_exit_cases')->restrictOnDelete();
-            $t->foreignId('previous_report_id')->unique()->constrained('employee_exit_final_reports')->restrictOnDelete();
-            $t->foreignId('confirmed_by')->constrained('users')->restrictOnDelete();
+            $t->foreignId('report_id')->unique('eerac_report_uq')->constrained('employee_exit_final_reports', indexName: 'eerac_report_fk')->restrictOnDelete();
+            $t->foreignId('case_id')->constrained('employee_exit_cases', indexName: 'eerac_case_fk')->restrictOnDelete();
+            $t->foreignId('previous_report_id')->unique('eerac_previous_uq')->constrained('employee_exit_final_reports', indexName: 'eerac_previous_fk')->restrictOnDelete();
+            $t->foreignId('confirmed_by')->constrained('users', indexName: 'eerac_actor_fk')->restrictOnDelete();
             $t->string('reference',120); $t->timestamp('created_at')->useCurrent();
         });
         if(DB::getDriverName()==='mysql') foreach(['employee_exit_report_amendments'=>'eera','employee_exit_report_amendment_confirmations'=>'eerac'] as $table=>$prefix) {

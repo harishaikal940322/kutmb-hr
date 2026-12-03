@@ -36,6 +36,7 @@ class ExitLeavePlanner
         $posted = $this->totals->forAccounts((int) $annual->id, (int) $tabung->id);
         $result['annual_posted'] = $posted['annual_half_day_units'];
         $result['tabung_posted'] = $posted['tabung_half_day_units'];
+        if (ExitPositiveSettlementService::hasClosedPayment((int)$employee->id)) return [...$result,'reason'=>'Baki positif sudah ditutup melalui penyelesaian disahkan.'];
         $existing = DB::table('leave_exit_settlements')->where('annual_account_id', $annual->id)->first();
         if ($existing !== null) return [...$result, 'settlement_id' => $existing->id, 'reason' => 'Kes penyelesaian telah wujud. Semak rekod tersebut; jangan kira prorata kedua kali.'];
         $rates = DB::table('leave_tabung_cap_confirmations')->where('annual_account_id', $annual->id)->get();

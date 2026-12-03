@@ -30,6 +30,7 @@ class LeaveExitSettlementService
                 }
                 throw new DomainException('Rujukan operasi sudah digunakan.');
             }
+            if (ExitPositiveSettlementService::hasLivePayment($employeeId)) throw new DomainException('Penyelesaian positif sudah direkodkan atau sedang disemak.');
             $snapshot = $this->snapshot($employee);
             if (DB::table('leave_exit_settlements')->where('annual_account_id', $snapshot['annual_account_id'])->exists()) {
                 throw new DomainException('Kes penyelesaian tahun ini sudah wujud.');
@@ -82,6 +83,7 @@ class LeaveExitSettlementService
             }
             $operation = null;
             if ($event === 'STARTED') {
+                if (ExitPositiveSettlementService::hasLivePayment((int)$employee->id)) throw new DomainException('Penyelesaian positif sudah direkodkan atau sedang disemak.');
                 $snapshot = $this->snapshot($employee);
                 if (json_decode($case->snapshot, true, 512, JSON_THROW_ON_ERROR) != $snapshot) {
                     throw new DomainException('Baki atau rekod sumber berubah; HR perlu menyemak kes ini sebelum tindakan lanjut.');
