@@ -10,7 +10,7 @@ const statuses = {
     draft: ['Draf', 'Pengurus HR semak rekod pekerjaan'],
     calculate: ['Rekod disahkan', 'Kira impak'],
     cap: ['Impak dikira', 'Pengurus HR sahkan had Tabung'],
-    prepare: ['Had disahkan', 'Eksekutif HR sediakan top-up AL'],
+    prepare: ['Had disahkan', 'Eksekutif atau Pengurus HR sediakan top-up AL'],
     decision: ['Menunggu keputusan', 'Pengurus HR bebas semak top-up AL'],
     posted: ['Selesai', 'Transaksi AL dipos'],
     rejected: ['Ditolak', 'Semakan HR'],
