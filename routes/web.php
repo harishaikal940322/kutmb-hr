@@ -9,6 +9,7 @@ use App\Http\Controllers\ApprovalOfficeController;
 use App\Http\Controllers\EmployeeAccountLinkController;
 use App\Http\Controllers\EmployeeAssignmentController;
 use App\Http\Controllers\EmployeeFoundationController;
+use App\Http\Controllers\EmployeePromotionController;
 use App\Http\Controllers\EmployeeSelfProfileController;
 use App\Http\Controllers\IdentityMenuAccessController;
 use App\Http\Controllers\IdentityPermissionController;
@@ -172,6 +173,14 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:hr.
 Route::middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:hr.employees.view'])
     ->prefix('employees')->name('employees.')->group(function (): void {
         Route::get('/', [EmployeeFoundationController::class, 'index'])->name('index');
+        Route::middleware('permission:hr.assignments.manage')->prefix('promotions')->name('promotions.')->group(function (): void {
+            Route::get('/', [EmployeePromotionController::class, 'index'])->name('index');
+            Route::get('/create', [EmployeePromotionController::class, 'create'])->name('create');
+            Route::post('/', [EmployeePromotionController::class, 'store'])->name('store');
+            Route::get('/{promotion}', [EmployeePromotionController::class, 'show'])->whereNumber('promotion')->name('show');
+            Route::post('/{promotion}/confirm', [EmployeePromotionController::class, 'confirm'])->whereNumber('promotion')->name('confirm');
+            Route::post('/{promotion}/link', [EmployeePromotionController::class, 'link'])->whereNumber('promotion')->name('link');
+        });
         Route::get('/create', [EmployeeFoundationController::class, 'create'])->middleware('permission:hr.employees.manage')->name('create');
         Route::get('/{employeeId}', [EmployeeFoundationController::class, 'show'])->whereNumber('employeeId')->name('show');
         Route::post('/', [EmployeeFoundationController::class, 'store'])->middleware('permission:hr.employees.manage')->name('store');
