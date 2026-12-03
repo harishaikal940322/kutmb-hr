@@ -88,7 +88,7 @@ function formatDate(value: string) {
                 <p class="max-w-2xl text-sm leading-6 text-muted-foreground">Urus rekod asas pekerja, maklumat perkhidmatan dan penempatan organisasi.</p>
             </div>
             <div class="flex flex-wrap gap-2">
-                <Link v-if="canManageChanges" href="/employees/promotions" :class="primaryClass">Pengurusan Perubahan</Link>
+                <Link v-if="canManageChanges" href="/employees/promotions" :class="primaryClass">Urusan Perkhidmatan</Link>
                 <Link v-if="canCreate" href="/employees/create" :class="primaryClass">+ Tambah pekerja</Link>
             </div>
         </header>
