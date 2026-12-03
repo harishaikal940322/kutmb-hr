@@ -2,12 +2,12 @@
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import CompactTablePagination from '@/components/CompactTablePagination.vue';
-type Notice = { notice_source:'calendar'|'correction'|'pending'|'transfer'; id:number; event:string; request_reference:string; message:string; created_at:string; read_at:string|null };
+type Notice = { notice_source:'calendar'|'calendar-approved'|'correction'|'pending'|'transfer'; id:number; event:string; request_reference:string; message:string; created_at:string; read_at:string|null };
 const props = defineProps<{ notices:{data:Notice[];total:number;current_page:number;per_page:number} }>();
 const form = useForm({});
 const busy = ref(false);
-const labels:Record<string,string> = { RETURNED:'Perlu pembetulan',REMINDER:'Peringatan',REVIEW:'Semakan HR',CLOSED:'Penutupan sistem',CALENDAR_RECALCULATED:'Pengiraan semula cuti',CALENDAR_ACTION_REQUIRED:'Tindakan kelulusan',CALENDAR_ACTION_REASSIGNED:'Tindakan dipindahkan',PENDING_APPROVAL:'Peringatan tindakan kelulusan',UNIT_SUPPORT_REASSIGNED:'Sokongan pertukaran unit' };
-function read(row:Notice) { form.post('/leave/annual/'+(row.notice_source==='transfer'?'transfer-notices':row.notice_source==='pending'?'pending-notices':row.notice_source==='calendar'?'calendar-notices':'correction-notices')+'/'+row.id+'/read',{preserveScroll:true}); }
+const labels:Record<string,string> = { RETURNED:'Perlu pembetulan',REMINDER:'Peringatan',REVIEW:'Semakan HR',CLOSED:'Penutupan sistem',CALENDAR_RECALCULATED:'Pengiraan semula cuti',CALENDAR_APPROVED_REFUND:'Refund pindaan kalendar',CALENDAR_ACTION_REQUIRED:'Tindakan kelulusan',CALENDAR_ACTION_REASSIGNED:'Tindakan dipindahkan',PENDING_APPROVAL:'Peringatan tindakan kelulusan',UNIT_SUPPORT_REASSIGNED:'Sokongan pertukaran unit' };
+function read(row:Notice) { form.post('/leave/annual/'+(row.notice_source==='calendar-approved'?'calendar-approved-notices':row.notice_source==='transfer'?'transfer-notices':row.notice_source==='pending'?'pending-notices':row.notice_source==='calendar'?'calendar-notices':'correction-notices')+'/'+row.id+'/read',{preserveScroll:true}); }
 function load(page:number) { router.get('/leave/annual/correction-notices',{page},{preserveScroll:true,onStart:()=>busy.value=true,onFinish:()=>busy.value=false}); }
 </script>
 <template>

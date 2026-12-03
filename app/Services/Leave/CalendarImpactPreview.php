@@ -99,7 +99,8 @@ class CalendarImpactPreview
             $records = $candidates->forPage($page, 10)->get();
             $slots = DB::table('leave_request_days')->whereIn('revision_id', $records->pluck('revision_id'))
                 ->whereIn('leave_date', $added)->get(['revision_id', 'leave_date', 'session_code'])->groupBy('revision_id');
-            $rows = $records->map(function ($row) use ($slots, $removed, $added): array {
+            $approvedRefunds=collect($assessment['approved_refunds']??[])->keyBy('key');
+            $rows = $records->map(function ($row) use ($slots, $removed, $added,$approvedRefunds): array {
                 $newHolidaySlots = $slots->get($row->revision_id, collect())->count();
                 $removedWithin = array_values(array_filter($removed, fn ($date) => $date >= $row->starts_on && $date <= $row->ends_on));
                 $action = match (true) {
@@ -134,13 +135,15 @@ class CalendarImpactPreview
                         (int) $row->reservation_id, (int) $row->revision_id, $added
                     );
                 }
+                $refund=$approvedRefunds->get($row->request_key);
                 return [
+                    'approved_refund'=>$refund,
                     'approved_source_evidence' => $sourceEvidence,
                     'key' => $row->request_key, 'status' => $row->status, 'type' => $row->leave_type,
                     'start' => $row->starts_on, 'end' => $row->ends_on,
-                    'recorded_units' => (int) $row->requested_units, 'new_holiday_units' => $newHolidaySlots,
-                    'removed_dates' => $removedWithin, 'action' => $action,
-                    'proposed_units' => $proposed,
+                    'recorded_units' => $refund['effective_before']??(int) $row->requested_units, 'new_holiday_units' => $newHolidaySlots,
+                    'removed_dates' => $removedWithin, 'action' => $refund!==null?'approved_refund':$action,
+                    'proposed_units' => $refund['effective_after']??$proposed,
                     'range_known' => $row->session_mode !== null,
                     'session_mode' => $row->session_mode,
                 ];

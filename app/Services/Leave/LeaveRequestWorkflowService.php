@@ -837,6 +837,7 @@ class LeaveRequestWorkflowService
                 ];
             }
             $this->assertCancellationOperationKeyAvailable($operationKey);
+            if (DB::table('leave_calendar_approved_refunds')->where('request_id',$requestId)->exists()) throw new DomainException('Cuti telah direkonsiliasi mengikut kalendar. Semakan sesi efektif oleh HR diperlukan sebelum pembatalan lanjut.');
             if ($request->leave_type !== 'AL' || $request->status !== 'APPROVED' || $request->current_step_order !== null) {
                 throw new DomainException('Only an approved Annual Leave request can enter the cancellation process.');
             }
@@ -1061,6 +1062,7 @@ class LeaveRequestWorkflowService
                 ];
             }
             $this->assertPartialCancellationOperationKeyAvailable($operationKey);
+            if (DB::table('leave_calendar_approved_refunds')->where('request_id',$requestId)->exists()) throw new DomainException('Cuti telah direkonsiliasi mengikut kalendar. Semakan sesi efektif oleh HR diperlukan sebelum pembatalan lanjut.');
             if ($special) {
                 $maker = User::query()->whereKey($requesterUserId)->lockForUpdate()->first();
                 if ($maker === null || $maker->status !== 'ACTIVE' || $maker->username === null || ! $maker->can('leave.adjustment.prepare')

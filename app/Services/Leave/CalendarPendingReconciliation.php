@@ -16,7 +16,7 @@ class CalendarPendingReconciliation
 
     public function plan(stdClass $draft, array $changedDates): array
     {
-        $empty = ['plans' => [], 'reason' => null];
+        $empty = ['plans' => [], 'approved_plans' => [], 'reason' => null];
         if ($changedDates === []) {
             return $empty;
         }
@@ -57,6 +57,7 @@ class CalendarPendingReconciliation
         }
         $holidays = DB::table('leave_calendar_days')->where('calendar_version_id', $draft->id)->whereNull('cancelled_at')->whereNull('cancelled_by')->pluck('date')->all();
         $plans = [];
+        $approved = [];
         foreach ($rows as $row) {
             $dates = array_values(array_filter($changedDates, fn ($date) => $date >= $row->starts_on && $date <= $row->ends_on));
             try {
@@ -69,6 +70,14 @@ class CalendarPendingReconciliation
             }
             if ($working === [] && ! DB::table('leave_request_days')->where('revision_id',$row->revision_id)->whereIn('leave_date',$dates)->exists()) {
                 continue; // Non-working dates with no recorded sessions cannot affect this request.
+            }
+            if ($row->status === 'APPROVED' && $row->leave_type === 'AL') {
+                if ($row->starts_on < $draft->effective_from || $row->ends_on > $draft->effective_to) return [...$empty,'reason'=>'Julat cuti diluluskan melangkaui versi pindaan. Semakan HR diperlukan.'];
+                try {
+                    $refund=app(CalendarApprovedReconciliation::class)->plan($row,$holidays,array_values(array_intersect($changedDates,$holidays)));
+                    if ($refund!==null) $approved[]=$refund;
+                } catch (DomainException $e) { return [...$empty,'reason'=>$row->request_key.': '.$e->getMessage()]; }
+                continue;
             }
             if ($row->leave_type !== 'AL' || ! in_array($row->status, self::PENDING, true)
                 || (int) $row->current_step_order !== 1 || (bool) $row->attendance_review_required
@@ -110,7 +119,9 @@ class CalendarPendingReconciliation
             $plans[] = ['request' => (array) $row, 'annual_id' => (int) $reservation->annual_account_id,
                 'tabung_id' => (int) $reservation->tabung_account_id, 'old' => $old, 'new' => $new];
         }
-        return ['plans' => $plans, 'reason' => null];
+        try { $approved=app(CalendarApprovedReconciliation::class)->project($approved); }
+        catch (DomainException $e) { return [...$empty,'reason'=>$e->getMessage()]; }
+        return ['plans' => $plans, 'approved_plans'=>$approved, 'reason' => null];
     }
 
     public function apply(int $versionId, int $actorId, array $plans): void

@@ -98,8 +98,9 @@ class CorrectionRecoveryController extends Controller
             ->select($columns)->selectRaw("'pending' AS notice_source");
         $transfer = DB::table('leave_unit_transfer_notices')->where('recipient_id', $actor)
             ->select($columns)->selectRaw("'transfer' AS notice_source");
+        $approved=DB::table('leave_calendar_approved_notices')->where('recipient_id',$actor)->select($columns)->selectRaw("'calendar-approved' AS notice_source");
         return Inertia::render('leave/CorrectionNotices', [
-            'notices' => DB::query()->fromSub($correction->unionAll($calendar)->unionAll($pending)->unionAll($transfer), 'notices')
+            'notices' => DB::query()->fromSub($correction->unionAll($calendar)->unionAll($pending)->unionAll($transfer)->unionAll($approved), 'notices')
                 ->orderByDesc('created_at')->orderBy('notice_source')->orderByDesc('id')->paginate(15),
         ]);
     }
@@ -115,6 +116,12 @@ class CorrectionRecoveryController extends Controller
     {
         DB::table('leave_pending_reminder_notices')->where('recipient_id', $request->user()->id)
             ->where('id', $notice)->whereNull('read_at')->update(['read_at' => now('Asia/Kuala_Lumpur')->format('Y-m-d H:i:s')]);
+        return back();
+    }
+
+    public function readCalendarApproved(Request $request,int $notice): RedirectResponse
+    {
+        DB::table('leave_calendar_approved_notices')->where('recipient_id',$request->user()->id)->where('id',$notice)->whereNull('read_at')->update(['read_at'=>now('Asia/Kuala_Lumpur')->format('Y-m-d H:i:s')]);
         return back();
     }
 

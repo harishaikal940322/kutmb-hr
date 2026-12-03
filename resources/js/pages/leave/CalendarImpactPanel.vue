@@ -7,11 +7,12 @@ type Impact = {
     key: string; status: string; type: string; start: string; end: string;
     recorded_units: number; new_holiday_units: number; removed_dates: string[]; action: string;
     range_known: boolean; session_mode: string | null; proposed_units: number | null;
+    approved_refund?: {annual_units:number;tabung_units:number;burn_units:number;effective_before:number;effective_after:number}|null;
     approved_source_evidence: {date:string;session:string;bucket:string|null;source_year:number|null;state:string}[] | null;
 };
 type Preview = { baseline: { id: number; label: string; linked: boolean } | null; added: string[]; removed: string[];
     rows: Impact[]; total: number; page: number; guard_count: number; reason: string | null;
-    activation_reason: string | null; preview_token: string | null; pending_reconciliation_count?: number };
+    activation_reason: string | null; preview_token: string | null; pending_reconciliation_count?: number; approved_refund_count?:number;approved_refund_units?:number;approved_burn_units?:number };
 const props = defineProps<{ versionId: number }>();
 const data = ref<Preview | null>(null);
 const busy = ref(false);
@@ -29,6 +30,7 @@ function activate() {
     });
 }
 const actionLabels: Record<string, string> = {
+    approved_refund: 'Refund sumber asal selepas pengesahan HR',
     history: 'Kekalkan sejarah', defer: 'Tunggu pembatalan', hr_review: 'Semakan HR',
     recalculate_draft: 'Kira semula semasa pindaan', recalculate_pending: 'Kira semula tempahan & hierarki',
 };
@@ -98,6 +100,7 @@ onUnmounted(() => controller?.abort());
                                 <td class="px-3 py-2 text-xs">{{ row.removed_dates.join(', ') || '—' }}</td>
                                 <td class="px-3 py-2">
                                     {{ actionLabels[row.action] ?? 'Semakan HR' }}
+                                    <p v-if="row.approved_refund" class="mt-1 text-xs text-muted-foreground">AL {{ row.approved_refund.annual_units/2 }} hari · Tabung {{ row.approved_refund.tabung_units/2 }} hari · Lebihan lupus {{ row.approved_refund.burn_units/2 }} hari</p>
                                     <details v-if="row.approved_source_evidence?.length" class="mt-2 text-xs">
                                         <summary class="cursor-pointer font-medium text-primary">Sumber sesi asal</summary>
                                         <ul class="mt-1 space-y-1 text-muted-foreground">
@@ -105,7 +108,7 @@ onUnmounted(() => controller?.abort());
                                                 {{ slot.date }} {{ slot.session }} · {{ slot.bucket ?? 'Sumber tidak lengkap' }} {{ slot.source_year ?? '' }} · {{ slot.state==='RELEASED'?'Sudah dilepaskan':slot.state==='REVIEW_REQUIRED'?'Semakan diperlukan':'Tidak dapat disahkan' }}
                                             </li>
                                         </ul>
-                                        <p class="mt-1 text-muted-foreground">Bukti sumber asal sahaja, bukan kelulusan refund.</p>
+                                        <p class="mt-1 text-muted-foreground">Bukti sumber asal. Refund hanya diposting selepas pengesahan pengaktifan.</p>
                                     </details>
                                 </td>
                             </tr>
@@ -118,16 +121,16 @@ onUnmounted(() => controller?.abort());
             <p class="text-xs text-muted-foreground">Preview menggunakan julat asal jika tersedia, atau julat sesi untuk rekod lama. Ini bukan jumlah refund. Rekod lama tanpa julat asal, pembatalan separa, penggunaan sebenar dan sumber baki perlu disahkan sebelum pengiraan muktamad. Guard menyemak sejarah pada tarikh yang berubah; jumlahnya boleh berbeza daripada calon semakan. Rekod di luar tarikh pindaan tidak menghalang pengaktifan jika julat asal dapat disahkan.</p>
             <form class="space-y-3 rounded-lg border border-border p-3" @submit.prevent="activate">
                 <h4 class="font-semibold">Pengaktifan pindaan</h4>
-                <p class="text-xs text-muted-foreground">Pindaan boleh diaktifkan tanpa konflik atau bersama rekonsiliasi AL masa hadapan di peringkat pertama yang disokong. Versi asal dan sejarah dikekalkan.</p>
+                <p class="text-xs text-muted-foreground">Pengaktifan mengira semula AL pending yang disokong dan memulangkan sumber asal bagi pengurangan AL diluluskan yang disahkan. Status kelulusan dan sejarah dikekalkan.</p>
                 <p v-if="data.activation_reason" class="text-sm text-muted-foreground" role="status">{{ data.activation_reason }}</p>
                 <label class="grid gap-1 text-sm">Rujukan pengesahan HR
                     <input v-model="activation.reference" maxlength="100" :disabled="!!data.activation_reason || activation.processing" class="min-h-10 rounded-lg border border-input bg-background px-3" />
                 </label>
-                <label class="flex items-start gap-2 text-sm"><input v-model="activation.acknowledge" type="checkbox" :disabled="!!data.activation_reason || activation.processing" class="mt-1" /> Saya mengesahkan draf, rujukan dan hasil semakan ini.</label>
+                <label class="flex items-start gap-2 text-sm"><input v-model="activation.acknowledge" type="checkbox" :disabled="!!data.activation_reason || activation.processing" class="mt-1" /> Saya mengesahkan draf, rujukan, semua impak cuti dan refund sumber asal termasuk lebihan Tabung yang perlu lupus.</label>
                 <p v-for="message in activation.errors" :key="message" class="text-sm text-destructive" role="alert">{{ message }}</p>
                 <button type="submit" :disabled="!!data.activation_reason || !data.preview_token || !activation.reference.trim() || !activation.acknowledge || activation.processing" class="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{{ activation.processing ? 'Mengaktifkan…' : 'Aktifkan pindaan' }}</button>
                 <p v-if="!data.activation_reason && (!activation.reference.trim() || !activation.acknowledge)" class="text-xs text-muted-foreground">Isi rujukan dan tandakan pengesahan dahulu.</p>
-                <p class="text-xs text-muted-foreground">{{ data.pending_reconciliation_count ?? 0 }} permohonan pending akan dikira semula bersama pengaktifan. Kes di luar skop, kelulusan terdahulu, cuti diluluskan dan pelarasan ledger masih dikunci.</p>
+                <p class="text-xs text-muted-foreground">{{ data.pending_reconciliation_count ?? 0 }} permohonan pending akan dikira semula bersama pengaktifan. {{ data.approved_refund_count ?? 0 }} permohonan diluluskan: refund {{ (data.approved_refund_units??0)/2 }} hari, lebihan Tabung lupus {{ (data.approved_burn_units??0)/2 }} hari. Kes di luar skop dan penambahan sesi diluluskan memerlukan semakan HR.</p>
             </form>
         </template>
     </section>

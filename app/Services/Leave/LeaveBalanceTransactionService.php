@@ -579,6 +579,7 @@ class LeaveBalanceTransactionService
             if ($reservation->status !== 'COMMITTED') {
                 throw new DomainException('Only a committed approved Annual Leave reservation can be cancelled.');
             }
+            if (DB::table('leave_calendar_approved_refunds')->where('reservation_id',$reservationId)->exists()) throw new DomainException('Refund kalendar telah direkodkan; rekonsiliasi baki sesi efektif diperlukan.');
             $tabungRefundUnits = (int) $reservation->tabung_units;
             $refundSources = $this->tabungUnitsBySource($reservation, $allocations);
             if ((int) $reservation->annual_units + $tabungRefundUnits < 1) {
@@ -794,6 +795,7 @@ class LeaveBalanceTransactionService
             $currentYear = (int) now('Asia/Kuala_Lumpur')->format('Y');
             // Original-year accounts remain authoritative. Closed-year refunds are reconciled
             // in this same operation; unposted commitments are handled without ledger credit.
+            if (DB::table('leave_calendar_approved_refunds')->where('reservation_id',$reservationId)->exists()) throw new DomainException('Refund kalendar telah direkodkan; rekonsiliasi baki sesi efektif diperlukan.');
             $historicalRefunds = [];
             $postedUnitsByAccount = $annualUnitsByAccount;
             $tabungExcess = 0;

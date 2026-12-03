@@ -55,7 +55,7 @@ class ExitLeavePlanner
             $entries = DB::table('leave_ledger_entries')->where('annual_account_id', $annual->id);
             if ($opening['prorated_half_day_units'] !== $credited || $final['prorated_half_day_units'] > $credited
                 || (clone $entries)->where('kind','annual_entitlement_credit')->where('signed_half_day_units',$credited)->count() !== 1
-                || (clone $entries)->whereNotIn('kind',['annual_entitlement_credit','approved_leave_use','rejected_el_absence_use','approved_leave_cancellation','approved_leave_partial_cancellation'])->exists()) {
+                || (clone $entries)->whereNotIn('kind',['annual_entitlement_credit','approved_leave_use','rejected_el_absence_use','approved_leave_cancellation','approved_leave_partial_cancellation','approved_leave_calendar_refund'])->exists()) {
                 throw new DomainException('Sejarah kredit/pelarasan memerlukan semakan HR.');
             }
             $result['months'] = $final['eligible_months'];
