@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useForm } from '@inertiajs/vue3';
+import { Link, useForm } from '@inertiajs/vue3';
 
 type Employee = {
     id: number;
@@ -54,7 +54,8 @@ function submit() {
         </label>
         <label class="grid gap-1.5 text-sm font-medium">
             Tarikh tamat perkhidmatan
-            <input v-model="form.service_end" :class="inputClass" type="date" />
+            <input v-model="form.service_end" :class="inputClass" type="date" readonly />
+            <span class="text-xs font-normal text-muted-foreground">Tetapkan melalui <Link :href="'/employees/promotions/exits?q='+encodeURIComponent(employee.employee_no)" class="font-medium text-primary">Tamat Perkhidmatan</Link>.</span>
             <span v-if="form.errors.service_end" class="text-xs font-normal text-destructive">{{ form.errors.service_end }}</span>
         </label>
         <div class="flex items-end sm:col-span-2">

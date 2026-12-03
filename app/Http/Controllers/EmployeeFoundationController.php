@@ -185,6 +185,9 @@ class EmployeeFoundationController extends Controller
             DB::transaction(function () use ($request, $employeeId, $data): void {
                 $employee = DB::table('employees')->where('id', $employeeId)->lockForUpdate()->first();
                 abort_if($employee === null, 404);
+                if ($employee->service_end !== ($data['service_end'] ?? null)) {
+                    throw ValidationException::withMessages(['service_end' => 'Gunakan Urusan Perkhidmatan > Tamat Perkhidmatan untuk menetapkan tarikh tamat. Pindaan tarikh sedia ada memerlukan semakan HR.']);
+                }
                 $assignments = DB::table('employee_assignments')->where('employee_id', $employeeId)->lockForUpdate()->get();
                 foreach ($assignments as $assignment) {
                     if ($assignment->effective_from < $data['service_start']) {
