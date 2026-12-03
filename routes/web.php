@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AnnualLeaveAdjustmentController;
 use App\Http\Controllers\AnnualLeaveController;
+use App\Http\Controllers\AnnualLeavePromotionController;
 use App\Http\Controllers\AnnualLeaveOperationsController;
 use App\Http\Controllers\AnnualLeaveWorkflowController;
 use App\Http\Controllers\ApprovalOfficeController;
@@ -86,6 +87,14 @@ Route::middleware('protected')->group(function () {
 });
 
 Route::middleware(['protected', EnsureLocalHrDevelopment::class])->prefix('leave/annual')->group(function (): void {
+    Route::get('/promotions', [AnnualLeavePromotionController::class, 'index'])->name('leave.annual.promotions');
+    Route::get('/promotions/create', [AnnualLeavePromotionController::class, 'create'])->name('leave.annual.promotions.create');
+    Route::post('/promotions', [AnnualLeavePromotionController::class, 'store'])->name('leave.annual.promotions.store');
+    Route::get('/promotions/{promotion}', [AnnualLeavePromotionController::class, 'show'])
+        ->whereNumber('promotion')->name('leave.annual.promotions.show');
+    Route::post('/promotions/{promotion}/{step}', [AnnualLeavePromotionController::class, 'advance'])
+        ->whereNumber('promotion')->whereIn('step', ['validate', 'calculate', 'cap', 'prepare', 'approve', 'reject'])
+        ->name('leave.annual.promotions.advance');
     Route::get('/settlements', [LeaveSettlementController::class, 'index'])->name('leave.annual.settlements');
     Route::post('/settlements', [LeaveSettlementController::class, 'store'])->middleware('permission:leave.settlement.prepare')->name('leave.annual.settlements.store');
     Route::post('/settlements/{settlement}/start', [LeaveSettlementController::class, 'start'])->whereNumber('settlement')->middleware('permission:leave.settlement.confirm')->name('leave.annual.settlements.start');
@@ -128,10 +137,6 @@ Route::get('/leave/annual/entitlements/{employee}/prorata', [AnnualLeaveControll
 Route::post('/leave/annual/entitlements/{employee}/credit', [AnnualLeaveController::class, 'credit'])
     ->middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:leave.entitlement.view', 'permission:leave.entitlement.credit'])
     ->whereNumber('employee')->name('leave.annual.entitlements.credit');
-
-Route::post('/leave/annual/entitlements/{employee}/promotion-adjustment', [AnnualLeaveController::class, 'preparePromotionAdjustment'])
-    ->middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:leave.entitlement.view', 'permission:leave.adjustment.prepare'])
-    ->whereNumber('employee')->name('leave.annual.entitlements.promotion-adjustment');
 
 Route::get('/leave/annual/team', [AnnualLeaveWorkflowController::class, 'team'])
     ->middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:leave.calendar.team.view'])

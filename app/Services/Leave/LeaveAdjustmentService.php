@@ -78,16 +78,22 @@ class LeaveAdjustmentService
         }, 3);
     }
 
-    public function decide(int $actor, int $id, array $data, ?int $batchId = null): void
+    public function decide(int $actor, int $id, array $data, ?int $batchId = null, ?int $promotionCaseId = null): void
     {
         $this->assertLocal();
-        DB::transaction(function () use ($actor, $id, $data, $batchId): void {
+        DB::transaction(function () use ($actor, $id, $data, $batchId, $promotionCaseId): void {
             $this->authorize($actor, 'leave.adjustment.decide');
             $candidate = DB::table('leave_balance_adjustments')->where('id', $id)->first();
             if ($candidate === null || ($candidate->batch_id === null ? null : (int) $candidate->batch_id) !== $batchId) {
                 throw new DomainException('Pelarasan tidak ditemui.');
             }
             $employee = DB::table('employees')->where('id', $candidate->employee_id)->lockForUpdate()->first();
+            $case = DB::table('leave_promotion_cases')->where('adjustment_id', $id)->lockForUpdate()->value('id');
+            if (($case === null ? null : (int) $case) !== $promotionCaseId
+                || ($promotionCaseId === null && $candidate->status === 'PENDING'
+                    && PromotionEntitlementAdjustmentService::isCurrentPromotion($candidate))) {
+                throw new DomainException('Buka kes Pelarasan Kenaikan Pangkat untuk merekodkan keputusan.');
+            }
             $annual = DB::table('leave_annual_accounts')->where('id', $candidate->annual_account_id)->lockForUpdate()->first();
             $tabung = DB::table('leave_tabung_accounts')->where('id', $candidate->tabung_account_id)->lockForUpdate()->first();
             $row = DB::table('leave_balance_adjustments')->where('id', $id)->lockForUpdate()->first();

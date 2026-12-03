@@ -61,7 +61,7 @@ const menuCatalog: Record<string, NavItem> = {
     },
 };
 const page = usePage<{ visibleMenuKeys: string[] }>();
-const moduleKeys = new Set(['leave.annual.index', 'leave.annual.entitlements', 'leave.annual.year-end', 'leave.calendar.drafts.index', 'leave.policy.drafts.index']);
+const moduleKeys = new Set(['leave.annual.index', 'leave.annual.entitlements', 'leave.annual.year-end', 'leave.annual.promotions', 'leave.calendar.drafts.index', 'leave.policy.drafts.index']);
 const moduleItems = computed(() =>
     page.props.visibleMenuKeys.some((key) => moduleKeys.has(key))
         ? [menuCatalog['leave.annual.index']]

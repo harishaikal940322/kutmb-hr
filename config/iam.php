@@ -228,6 +228,10 @@ return [
                 'label' => 'Cuti Tahunan', 'href' => '/leave/annual', 'icon' => 'calendar',
                 'permission' => 'iam.rbac.manage', 'editable' => false,
             ],
+            'leave.annual.promotions' => [
+                'label' => 'Cuti Tahunan — Pelarasan Kenaikan Pangkat', 'href' => '/leave/annual/promotions', 'icon' => 'calendar',
+                'permission' => 'leave.entitlement.view', 'editable' => false,
+            ],
             'leave.annual.year-end' => [
                 'label' => 'Cuti Tahunan — Tutup Tahun & Kredit Tahunan', 'href' => '/leave/annual/year-end', 'icon' => 'calendar',
                 'permission' => 'leave.year-end.preview', 'editable' => false,

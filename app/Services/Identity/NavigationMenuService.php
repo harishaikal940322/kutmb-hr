@@ -4,6 +4,7 @@ namespace App\Services\Identity;
 
 use App\Http\Controllers\AnnualLeaveWorkflowController;
 use App\Models\User;
+use App\Services\Leave\PromotionCaseService;
 use Illuminate\Support\Facades\DB;
 
 class NavigationMenuService
@@ -17,7 +18,7 @@ class NavigationMenuService
         $visible = [];
 
         foreach ($menus as $key => $menu) {
-            if (in_array($key, ['organization.references.index', 'organization.offices.index', 'employees.index', 'employees.self', 'leave.calendar.drafts.index', 'leave.policy.drafts.index', 'leave.annual.index', 'leave.annual.entitlements', 'leave.annual.year-end'], true) && ! app()->environment(['local', 'testing'])) {
+            if (in_array($key, ['organization.references.index', 'organization.offices.index', 'employees.index', 'employees.self', 'leave.calendar.drafts.index', 'leave.policy.drafts.index', 'leave.annual.index', 'leave.annual.entitlements', 'leave.annual.year-end', 'leave.annual.promotions'], true) && ! app()->environment(['local', 'testing'])) {
                 continue;
             }
 
@@ -34,6 +35,13 @@ class NavigationMenuService
 
             if ($key === 'leave.annual.index') {
                 if (AnnualLeaveWorkflowController::capabilities($user)['module']) {
+                    $visible[] = $key;
+                }
+                continue;
+            }
+
+            if ($key === 'leave.annual.promotions') {
+                if (PromotionCaseService::canView($user)) {
                     $visible[] = $key;
                 }
                 continue;

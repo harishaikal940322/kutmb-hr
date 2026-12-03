@@ -130,7 +130,7 @@ function submit() {
                 draf tidak mengaktifkan kadar. Versi kadar yang disahkan digunakan untuk cadangan kelayakan.
             </p>
             <p class="mt-2 rounded-lg border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
-                Kadar kategori yang disahkan juga menjadi input kepada semakan kenaikan pangkat di Profil &amp; Kelayakan. HR mengesahkan kadar Tabung jawatan baharu secara berasingan sebelum pegawai yang berkuasa menyediakan top-up. Sistem hanya menyediakan satu kes promosi tahun semasa dengan satu pertukaran kategori, kadar yang sepadan dan rekod AL penuh yang telah dikreditkan; kes lain kekal untuk semakan HR.
+                Kadar kategori yang disahkan juga menjadi input kepada pengiraan kes di Pelarasan Kenaikan Pangkat. HR mengesahkan kadar Tabung jawatan baharu secara berasingan sebelum pegawai yang berkuasa menyediakan top-up. Sistem hanya menyediakan satu kes promosi tahun semasa dengan satu pertukaran kategori, kadar yang sepadan dan rekod AL penuh yang telah dikreditkan; kes lain kekal untuk semakan HR.
             </p>
         </header>
         <section class="space-y-4" aria-labelledby="new-policy">

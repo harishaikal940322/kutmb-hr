@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Services\Leave\LeaveAdjustmentService;
+use App\Services\Leave\PromotionCaseService;
+use App\Services\Leave\PromotionEntitlementAdjustmentService;
 use App\Services\Leave\LeaveAdjustmentBatchService;
 use Illuminate\Http\JsonResponse;
 use App\Services\Leave\LeaveRequestWorkflowService;
@@ -25,6 +27,7 @@ class AnnualLeaveAdjustmentController extends Controller
         $rows = DB::table('leave_balance_adjustments as adjustment')
             ->join('employees as employee', 'employee.id', '=', 'adjustment.employee_id')
             ->join('users as maker', 'maker.id', '=', 'adjustment.prepared_by')
+            ->leftJoin('leave_promotion_cases as promotion', 'promotion.adjustment_id', '=', 'adjustment.id')
             ->leftJoin('users as checker', 'checker.id', '=', 'adjustment.decided_by')
             ->leftJoin('leave_late_reconciliations as reconciliation', fn ($join) => $join->on('reconciliation.source_id', '=', 'adjustment.id')
                 ->on('reconciliation.annual_account_id', '=', 'adjustment.annual_account_id')->where('reconciliation.source_kind', 'HR_ADJUSTMENT'))
@@ -36,10 +39,16 @@ class AnnualLeaveAdjustmentController extends Controller
                 'adjustment.prepared_balance', 'adjustment.prepared_pending', 'adjustment.status', 'adjustment.before_units',
                 'adjustment.after_units', 'adjustment.decision_reason', 'adjustment.created_at', 'maker.name as prepared_by_name',
                 'checker.name as decided_by_name', 'adjustment.prepared_by', 'employee.user_id as target_user_id',
+                'promotion.id as promotion_case_id', 'adjustment.submission_key', 'adjustment.employee_id',
             ])->through(function ($row) use ($decide, $actor): array {
                 $result = (array) $row;
-                unset($result['prepared_by'], $result['target_user_id']);
-                $result['can_decide'] = $decide && $row->status === 'PENDING'
+                unset($result['prepared_by'], $result['target_user_id'], $result['submission_key'], $result['employee_id'], $result['promotion_case_id']);
+                $promotion = $row->promotion_case_id !== null || ($row->status === 'PENDING' && PromotionEntitlementAdjustmentService::isCurrentPromotion($row));
+                $result['promotion_url'] = $promotion && PromotionCaseService::canView($actor)
+                    ? ($row->promotion_case_id === null ? route('leave.annual.promotions', ['q' => $row->employee_no], false)
+                        : route('leave.annual.promotions.show', $row->promotion_case_id, false)) : null;
+                $result['promotion_decision'] = $promotion && $decide && $row->status === 'PENDING';
+                $result['can_decide'] = ! $promotion && $decide && $row->status === 'PENDING'
                     && (int) $row->prepared_by !== $actor->id && (int) $row->target_user_id !== $actor->id;
 
                 return $result;

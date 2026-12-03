@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\Leave\BalanceProjection;
 use App\Services\Leave\LeaveRequestWorkflowService;
 use App\Services\Leave\LedgerPostedTotals;
+use App\Services\Leave\PromotionCaseService;
 use App\Services\Leave\LeaveApprovalAssignmentResolver;
 use App\Services\Leave\TeamAvailabilityCalendar;
 use DomainException;
@@ -76,6 +77,7 @@ class AnnualLeaveWorkflowController extends Controller
             'can_preview_year_end' => $yearEnd,
             'can_record_on_behalf' => $record,
             'can_manage_adjustments' => $adjustments,
+            'can_manage_promotions' => PromotionCaseService::canView($user),
             'can_manage_settlements' => $settlements,
             'can_view_own_ledger' => $self && $linked,
             'technical' => $technical,

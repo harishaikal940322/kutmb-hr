@@ -49,7 +49,7 @@ class TabungCapacity
             ->orderByDesc('rate.effective_from')->first(['rate.annual_rate_units', 'rate.effective_from']);
     }
 
-    public function confirmRate(int $actorId, int $annualAccountId, string $effectiveFrom, int $units, string $reference, string $key): void
+    public function confirmRate(int $actorId, int $annualAccountId, string $effectiveFrom, int $units, string $reference, string $key, ?int $promotionCaseId = null): void
     {
         $reference = trim($reference);
         $date = DateTimeImmutable::createFromFormat('!Y-m-d', $effectiveFrom, new DateTimeZone('Asia/Kuala_Lumpur'));
@@ -59,7 +59,7 @@ class TabungCapacity
             throw new DomainException('Kadar penuh, tarikh kuat kuasa dan rujukan pengesahan yang sah diperlukan.');
         }
 
-        DB::transaction(function () use ($actorId, $annualAccountId, $effectiveFrom, $units, $reference, $key): void {
+        DB::transaction(function () use ($actorId, $annualAccountId, $effectiveFrom, $units, $reference, $key, $promotionCaseId): void {
             $candidate = DB::table('leave_annual_accounts')->where('id', $annualAccountId)->first();
             if ($candidate === null) {
                 throw new DomainException('Akaun AL tidak ditemui.');
@@ -84,6 +84,11 @@ class TabungCapacity
                     return;
                 }
                 throw new DomainException('Rujukan operasi kadar telah digunakan.');
+            }
+            $case = DB::table('leave_promotion_cases')->where('employee_id', $employee->id)
+                ->where('effective_on', $effectiveFrom)->whereNotNull('validated_at')->lockForUpdate()->value('id');
+            if (($case === null ? null : (int) $case) !== $promotionCaseId) {
+                throw new DomainException('Sahkan had bagi tarikh ini melalui Pelarasan Kenaikan Pangkat.');
             }
             $latest = DB::table('leave_tabung_cap_confirmations')->where('annual_account_id', $annualAccountId)
                 ->orderByDesc('effective_from')->lockForUpdate()->first();

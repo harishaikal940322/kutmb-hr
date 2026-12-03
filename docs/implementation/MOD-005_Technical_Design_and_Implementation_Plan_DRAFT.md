@@ -517,3 +517,22 @@ Reviewed all 15 numbered items in the latest HR answer from the referenced ChatG
 Read-only preflight verified local MySQL `kutmb_hr_dev` with all migrations applied. The synthetic replay used one outer transaction and verified the employee was absent after rollback. Chromium rendered actual controller responses captured in that transaction with compiled assets on loopback. Verified Executive at 1280px and 390px, Manager at 1280px, linked staff at 390px, and the old approver's disabled decision. The replay verified posting and the browser verified presentation and controls. PHP syntax, affected Vue lint, asset build, calculator tests (4 tests, 11 assertions) and diff whitespace passed. Repository type checking reports three nullable keys in unchanged `Operations.vue`.
 
 CT-R02 remains open for active hierarchy transition and exact job titles outside recorded approval offices. The supported case remains a single current-year category transition, full-year service and a positive top-up. Exact midpoint ties and unsupported histories stay gated. CT-R03 has not started.
+
+
+### Business Process-Driven pilot: Pelarasan Kenaikan Pangkat (3 December 2026)
+
+The business intent is to apply the leave impact of an HR-confirmed promotion and retain one traceable case. The latest CT-DEC-033 answer controls the calculation and effective date. CT-DEC-040 controls the separate AL decision. The employment record remains the authority for the staff assignment and approval office.
+
+| Step | Participant and control | Recorded result |
+|---|---|---|
+| 1. Record | HR Executive with entitlement view and adjustment preparation permission selects an employee and an existing assignment date or enters a proposed date. | One case per employee and effective date, with maker and creation time. |
+| 2. Validate | HR Manager with entitlement confirmation permission checks the confirmed HR evidence and matches the effective category change in employment history. | Assignment link, old/new category and available position labels, HR reference, verifier and time. |
+| 3. Calculate | HR Manager requests the system calculation on or after the effective date. The original full-year credited award and original cap remain prerequisites. | Current-year prorata and positive AL top-up with the confirmed category rates, before the new cap is required. |
+| 4. Confirm cap | HR Manager confirms the full annual rate effective on the recorded date, or links a matching existing confirmation. | Immutable Tabung capacity confirmation with its actor, time and evidence. |
+| 5. Prepare top-up | HR Executive prepares the separate AL adjustment or links the existing matching adjustment. | Original adjustment maker, amounts, balance and active hold snapshot. |
+| 6. Decide | HR Manager with adjustment decision permission and independent of the maker reviews the evidence and signs the decision. Approval rechecks case sources and the posting snapshot. | Existing adjustment decision with checker, time and reason. |
+| 7. Post and audit | On approval, the existing service posts the AL difference in the same transaction and audits the operation. | Ledger reference, posting time and before/after AL. Case, confirmation and adjustment events share linked references. |
+
+The new table contains the process record and unique links. Current leave balances come from the existing ledger and pending reservations. The profile keeps its summary and separate structured Tabung form for general confirmations. The case takes ownership of promotion cap dates after validation. Recognized pending promotion adjustments must be decided in the case, including existing current-year proposals that first need to be linked. Case approval uses the original adjustment service. Historical general adjustment and cap records remain available.
+
+The pilot inherits §8AK's current-year, single category transition, full-year service and positive top-up limits. Exact position titles are available only where an approval office is recorded. Existing approvals and reservations retain their original records. An obsolete pending approval route still fails closed. Active route realignment remains open. A rejected or stale top-up that has been rejected requires HR review before any further correction. CT-R03 remains outside this pilot.

@@ -16,6 +16,12 @@
 - Keep requirement and test IDs stable. Update SRS/RTM and the traceability CSV/XLSX master together only when approved requirements actually change; use the existing change-control process for normative scope changes.
 - Laravel, Vue and MySQL are the selected stack families. Follow the existing application architecture and current code conventions. Do not introduce a new folder layout, API topology, hosting model, package or infrastructure without a specific need and accepted decision.
 
+## Owner directive — Business Process-Driven Development (3 December 2026)
+
+- The SRS and accepted HR decisions remain authoritative for business rules. Design the user experience around the business process.
+- Before designing the UI, define the business intent, who initiates the case and how, participants and their existing permissions, the sequence and prerequisites, when changes take effect, and what shows completion in the UI and audit history.
+- The first pilot is Pelarasan Kenaikan Pangkat in MOD-005. Apply the principle to later work as it is scoped.
+
 ## Owner directive — Compact table listings (1 December 2026)
 
 - All system record listings must use semantic tables, compact rows and visible pagination (including one-page and empty results). Keep essential detail within cells; use a separate/expandable detail or form for large content. On narrow displays retain the table inside a horizontally scrollable region rather than large cards. Preserve theme tokens, keyboard access, search/filter behavior, authorization and business rules.

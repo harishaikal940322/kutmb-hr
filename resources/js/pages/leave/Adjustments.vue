@@ -29,6 +29,8 @@ type Adjustment = {
     reconciliation_transfer: number | null;
     reconciliation_burn: number | null;
     can_decide: boolean;
+    promotion_url: string | null;
+    promotion_decision: boolean;
 };
 type SpecialCase = {
     id: number;
@@ -210,6 +212,13 @@ function days(value: number | null) {
                                                         <p v-if="row.status === 'APPROVED'">Baki sebelum {{ days(row.before_units) }} · Baki selepas {{ days(row.after_units) }}</p>
                                                         <p v-if="row.historical_eligible && row.status === 'APPROVED'">Pindah ke Tabung {{ days(row.reconciliation_transfer) }} · Luput {{ days(row.reconciliation_burn) }}</p>
                                                         <p v-if="row.decided_by_name" class="text-muted-foreground">{{ row.decided_by_name }} · {{ row.decision_reason }}</p>
+                                                        <div v-if="row.promotion_url || row.promotion_decision" class="space-y-2 border-t border-border pt-3">
+                                                            <Link v-if="row.promotion_url" :href="row.promotion_url" class="inline-flex min-h-9 items-center font-semibold text-primary underline underline-offset-2">Buka Pelarasan Kenaikan Pangkat</Link>
+                                                            <div v-if="row.promotion_decision" class="space-y-1">
+                                                                <button type="button" :class="button" disabled :aria-describedby="'promotion-decision-' + row.id">Sahkan keputusan</button>
+                                                                <p :id="'promotion-decision-' + row.id" class="text-xs text-muted-foreground">Keputusan untuk top-up ini disediakan dalam kes Pelarasan Kenaikan Pangkat.</p>
+                                                            </div>
+                                                        </div>
                                                         <form v-if="row.can_decide" class="space-y-2.5 border-t border-border pt-3" @submit.prevent="decision(row.id)">
                                                             <label :class="field">
                                                                 Keputusan

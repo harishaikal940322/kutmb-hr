@@ -40,6 +40,42 @@ class PromotionEntitlementAdjustmentService
         }
     }
 
+    /** Calculation for the pilot before the new Tabung rate is confirmed. */
+    public function assess(object $employee, bool $lock = false): array
+    {
+        return $this->inspectLocked($employee, $lock, requireCap: false);
+    }
+
+    public function employment(object $employee, string $date, bool $lock = false): ?array
+    {
+        $query = DB::table('employee_assignments as a')
+            ->join('employment_categories as category', 'category.id', '=', 'a.category_id')
+            ->where('a.employee_id', $employee->id)->where('a.effective_from', '<=', $date)
+            ->orderByDesc('a.effective_from')->limit(2);
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+        $assignments = $query->get([
+            'a.id', 'a.category_id', 'a.effective_from', 'a.effective_to', 'category.name',
+        ]);
+        $new = $assignments[0] ?? null;
+        $old = $assignments[1] ?? null;
+        if ($new === null || $old === null || $new->effective_from !== $date
+            || $old->effective_to !== date('Y-m-d', strtotime($date.' -1 day'))
+            || $new->category_id === $old->category_id) {
+            return null;
+        }
+
+        return [
+            'assignment_id' => (int) $new->id,
+            'old_position' => $this->positionAt((int) $employee->user_id, $old->effective_to),
+            'new_position' => $this->positionAt((int) $employee->user_id, $date),
+            'old_category' => $old->name,
+            'new_category' => $new->name,
+            'effective_on' => $new->effective_from,
+        ];
+    }
+
     /** The self profile caller must supply the employee linked to the signed-in account. */
     public function ownPostedSummary(int $employeeId): ?array
     {
@@ -87,7 +123,7 @@ class PromotionEntitlementAdjustmentService
                 $details['effective_on'], $details['old_rate_units'], $details['new_rate_units'], $details['year'],
                 $details['prorated_units'], $details['adjustment_units'], $evidenceReference,
             );
-            $key = $this->uuid('promotion-adjustment:'.$employeeId.':'.$details['year'].':'.$details['effective_on']);
+            $key = self::adjustmentKey($employeeId, $details['year'], $details['effective_on']);
             $adjustmentId = $this->adjustments->prepare($actorId, [
                 'employee' => $employeeId, 'leave_year' => $details['year'], 'bucket' => 'AL', 'units' => $details['adjustment_units'],
                 'reason' => $reason, 'evidence_reference' => $evidenceReference, 'key' => $key,
@@ -107,7 +143,7 @@ class PromotionEntitlementAdjustmentService
         return $this->inspectLocked($employee, false, true);
     }
 
-    private function inspectLocked(object $employee, bool $lock = true, bool $withSummary = false): array
+    private function inspectLocked(object $employee, bool $lock = true, bool $withSummary = false, bool $requireCap = true): array
     {
         $this->assertLocal();
         $today = now('Asia/Kuala_Lumpur')->toDateString();
@@ -168,9 +204,10 @@ class PromotionEntitlementAdjustmentService
         $promotionCap = DB::table('leave_tabung_cap_confirmations as rate')
             ->join('leave_annual_accounts as account', 'account.id', '=', 'rate.annual_account_id')
             ->where('account.employee_id', $employee->id)->where('account.leave_year', $year)
-            ->where('rate.effective_from', $promotionDate)->first(['rate.annual_rate_units']);
-        if ($promotionCap === null || (int) $promotionCap->annual_rate_units !== (int) $new['annual_half_day_units']) {
-            throw new DomainException('Sahkan kadar penuh Tabung jawatan baharu pada tarikh promosi melalui Profil & Kelayakan dahulu.');
+            ->where('rate.effective_from', $promotionDate)->first(['rate.id', 'rate.annual_rate_units']);
+        $matchingCap = $promotionCap !== null && (int) $promotionCap->annual_rate_units === (int) $new['annual_half_day_units'];
+        if ($requireCap && ! $matchingCap) {
+            throw new DomainException('Sahkan kadar penuh Tabung jawatan baharu pada tarikh promosi melalui Pelarasan Kenaikan Pangkat dahulu.');
         }
 
         $calculation = $this->calculator->calculate($year, $promotionDate,
@@ -181,8 +218,9 @@ class PromotionEntitlementAdjustmentService
             throw new DomainException('CT-DEC-033 hanya membenarkan top-up apabila kadar promosi meningkatkan kelayakan.');
         }
 
-        $submissionKey = $this->uuid('promotion-adjustment:'.$employee->id.':'.$year.':'.$promotionDate);
-        $existingAdjustment = DB::table('leave_balance_adjustments')->where('submission_key', $submissionKey)->first();
+        $submissionKey = self::adjustmentKey((int) $employee->id, $year, $promotionDate);
+        $adjustmentQuery = DB::table('leave_balance_adjustments')->where('submission_key', $submissionKey);
+        $existingAdjustment = ($lock ? $adjustmentQuery->lockForUpdate() : $adjustmentQuery)->first();
         if ($existingAdjustment !== null && ((int) $existingAdjustment->employee_id !== (int) $employee->id
             || (int) $existingAdjustment->annual_account_id !== (int) $annual->id || $existingAdjustment->bucket !== 'AL'
             || (int) $existingAdjustment->signed_units !== $adjustment)) {
@@ -207,11 +245,13 @@ class PromotionEntitlementAdjustmentService
                 'annual_balance_units' => $posted['annual_half_day_units'],
                 'annual_available_units' => $posted['annual_half_day_units'] - $pending,
                 'tabung_balance_units' => $posted['tabung_half_day_units'],
-                'new_cap_units' => (int) $promotionCap->annual_rate_units,
+                'new_cap_units' => $matchingCap ? (int) $promotionCap->annual_rate_units : null,
             ];
         }
 
-        return ['user_id' => (int) $employee->user_id, 'summary' => $summary, 'year' => $year, 'effective_on' => $promotionDate, 'old_rate_units' => (int) $old['annual_half_day_units'],
+        return ['cap_confirmation_id' => $matchingCap ? (int) $promotionCap->id : null,
+            'cap_conflict' => $promotionCap !== null && ! $matchingCap,
+            'user_id' => (int) $employee->user_id, 'summary' => $summary, 'year' => $year, 'effective_on' => $promotionDate, 'old_rate_units' => (int) $old['annual_half_day_units'],
             'new_rate_units' => (int) $new['annual_half_day_units'], 'prorated_units' => $prorated,
             'adjustment_units' => $adjustment, 'annual_account_id' => (int) $annual->id,
             'adjustment_status' => $existingAdjustment?->status, 'existing_adjustment_id' => $existingAdjustment === null ? null : (int) $existingAdjustment->id];
@@ -232,8 +272,16 @@ class PromotionEntitlementAdjustmentService
         };
     }
 
-    private function uuid(string $value): string
+    public static function isCurrentPromotion(object $row): bool
     {
+        return (int) $row->leave_year === now('Asia/Kuala_Lumpur')->year
+            && preg_match('/^CT-DEC-033 promosi (\d{4}-\d{2}-\d{2});/', $row->reason, $matches) === 1
+            && $row->submission_key === self::adjustmentKey((int) $row->employee_id, (int) $row->leave_year, $matches[1]);
+    }
+
+    private static function adjustmentKey(int $employeeId, int $year, string $date): string
+    {
+        $value = 'promotion-adjustment:'.$employeeId.':'.$year.':'.$date;
         $bytes = substr(sha1('2c7d6c1f-1f99-4e40-bb4f-531a70975a74'.$value, true), 0, 16);
         $bytes[6] = chr((ord($bytes[6]) & 0x0F) | 0x50);
         $bytes[8] = chr((ord($bytes[8]) & 0x3F) | 0x80);

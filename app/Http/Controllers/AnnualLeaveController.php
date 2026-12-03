@@ -102,9 +102,13 @@ class AnnualLeaveController extends Controller
                 ->where('bucket', 'AL')->where('reason', 'like', 'CT-DEC-033 promosi%')->where('status', 'APPROVED')
                 ->get(['employee_id', 'signed_units'])->groupBy('employee_id')
             : collect();
+        $promotionCapCases = $year >= $currentYear && $user->can('leave.entitlement.confirm')
+            ? DB::table('leave_promotion_cases')->whereIn('employee_id', $ids)->whereYear('effective_on', $year)
+                ->whereNotNull('validated_at')->get(['employee_id', 'effective_on', 'id'])->groupBy('employee_id')
+            : collect();
         $capacity = app(TabungCapacity::class);
 
-        $employees->through(function ($employee) use ($assignments, $accounts, $today, $rateDate, $rateAssignments, $rateResolver, $tabungBalances, $promotionAdjustments, $capacity, $user, $promotions, $year, $currentYear): array {
+        $employees->through(function ($employee) use ($assignments, $accounts, $today, $rateDate, $rateAssignments, $rateResolver, $tabungBalances, $promotionAdjustments, $promotionCapCases, $capacity, $user, $promotions, $year, $currentYear): array {
             $inService = $employee->service_start <= $today
                 && ($employee->service_end === null || $employee->service_end >= $today);
             $current = $assignments->get($employee->id, collect());
@@ -157,6 +161,9 @@ class AnnualLeaveController extends Controller
                 'prorata_annual_units' => $account?->prorata_annual_units,
                 'credit_disabled_reason' => $creditReason,
                 'rate_suggestion' => $rate,
+                'promotion_cap_cases' => $promotionCapCases->get($employee->id, collect())->map(fn ($case) => [
+                    'id' => $case->id, 'effective_on' => $case->effective_on,
+                ])->all(),
                 'tabung_cap_effective_from' => $capRate?->effective_from,
                 'tabung_capacity' => $capacity->snapshot($capRate === null ? null : (int) $capRate->annual_rate_units,
                     $tabungBalances->has($employee->id) ? (int) $tabungBalances->get($employee->id)->posted_units : null),
@@ -177,20 +184,7 @@ class AnnualLeaveController extends Controller
             'canCreditEntitlement' => $user->can('leave.entitlement.credit'),
             'canConfirmEntitlement' => $year >= $currentYear && $user->can('leave.entitlement.confirm'),
             'canManageEmployees' => $user->can('hr.employees.view'),
-            'canPreparePromotionAdjustment' => $user->can('leave.adjustment.prepare'),
         ]);
-    }
-
-    public function preparePromotionAdjustment(Request $request, int $employee, PromotionEntitlementAdjustmentService $promotions): RedirectResponse
-    {
-        $data = $request->validate(['reference' => ['required', 'string', 'max:120']]);
-        try {
-            $result = $promotions->prepare((int) $request->user()->id, $employee, $data['reference']);
-        } catch (DomainException $exception) {
-            throw ValidationException::withMessages(['promotion' => $exception->getMessage()]);
-        }
-
-        return back()->with('success', 'Cadangan top-up promosi direkod untuk pengesahan HR bebas (rujukan pelarasan '.$result['adjustment_id'].').');
     }
 
     public function previewNewHireProrata(Request $request, int $employee, AnnualEntitlementCalculator $calculator): JsonResponse
@@ -224,13 +218,15 @@ class AnnualLeaveController extends Controller
             'confirmation_notes' => ['nullable', 'string', 'max:100'],
             'key' => ['required', 'uuid'],
         ]);
+        if (($data['confirmation_type'] ?? null) === 'promotion') {
+            throw ValidationException::withMessages(['confirmation_type' => 'Gunakan Pelarasan Kenaikan Pangkat untuk mengesahkan had promosi.']);
+        }
         // Keep the existing immutable reference and legacy callers compatible.
         // Structured submissions must provide both a category and an explanation.
         $structured = $request->hasAny(['confirmation_type', 'document_reference', 'confirmation_notes']);
         if ($structured) {
             $labels = [
                 'annual' => 'Penetapan tahunan',
-                'promotion' => 'Kenaikan pangkat',
                 'service' => 'Tempoh perkhidmatan',
                 'correction' => 'Pembetulan rekod',
                 'other' => 'Lain-lain',
