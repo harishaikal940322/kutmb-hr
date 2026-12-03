@@ -8,6 +8,7 @@ import EntitlementDraftForm from './EntitlementDraftForm.vue';
 import EntitlementRuleConfirmation from './EntitlementRuleConfirmation.vue';
 import PolicyEditForm from './PolicyEditForm.vue';
 import ScheduleSimulationForm from './ScheduleSimulationForm.vue';
+import CorrectionDeadlinePolicy, { type CorrectionPolicyPage } from './CorrectionDeadlinePolicy.vue';
 type Version = {
     id: number;
     label: string;
@@ -59,6 +60,9 @@ type EntitlementDraft = {
 };
 const props = defineProps<{
     canConfirmRates: boolean;
+    correctionPolicies: CorrectionPolicyPage;
+    correctionToday: string;
+    latestCorrectionEffective: string | null;
     access: AnnualAccess;
     versions: Version[];
     history: History[];
@@ -133,6 +137,7 @@ function submit() {
                 Kadar kategori yang disahkan juga menjadi input kepada pengiraan kes di Pelarasan Kenaikan Pangkat. HR mengesahkan kadar Tabung jawatan baharu secara berasingan sebelum pegawai yang berkuasa menyediakan top-up. Sistem hanya menyediakan satu kes promosi tahun semasa dengan satu pertukaran kategori, kadar yang sepadan dan rekod AL penuh yang telah dikreditkan; kes lain kekal untuk semakan HR.
             </p>
         </header>
+        <CorrectionDeadlinePolicy :policies="correctionPolicies" :today="correctionToday" :latest-effective="latestCorrectionEffective" :can-configure="canConfirmRates" />
         <section class="space-y-4" aria-labelledby="new-policy">
             <h2 id="new-policy" class="text-xl font-semibold">
                 Versi draf baharu
