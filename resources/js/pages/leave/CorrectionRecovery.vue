@@ -26,7 +26,7 @@ function state(row:Row) { return row.closed_at ? 'Dibatalkan oleh Sistem' : row.
     <Head title="Semakan pembetulan cuti" />
     <div class="@container/leave-module mx-auto w-full max-w-[100rem]">
         <div class="grid min-w-0 items-start gap-4 px-3 py-4 sm:px-5 @min-[960px]/leave-module:grid-cols-[14rem_minmax(0,1fr)]">
-            <AnnualLeaveNavigation :access="access" active="reports" />
+            <AnnualLeaveNavigation :access="access" active="corrections" />
             <main class="min-w-0 space-y-4">
                 <Link href="/leave/annual/reports" class="text-sm text-primary hover:underline">Kembali ke laporan HR</Link>
                 <h1 class="text-2xl font-semibold">Semakan &amp; pemulihan pembetulan</h1>
