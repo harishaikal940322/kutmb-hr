@@ -7,6 +7,12 @@
 - Recovery is deferred. Preserve the incident evidence. Use the existing development application and authorized setup flows. Destructive database operations remain prohibited except the Owner's explicitly approved, manually confirmed local synthetic reset below. Verify the existing target and inspect each additive migration before applying it.
 - Owner direction (26 November 2026): allow an intentionally requested reset of the existing synthetic `kutmb_hr_dev` database only via the interactive `dev:reset-database` command. The human Owner types the exact confirmation in their own terminal after preserving required backups/evidence; agents, tests and CI must not execute the reset or enter that confirmation on the Owner's behalf. Ordinary destructive commands remain prohibited on development, and production protection is unchanged. This is a narrow exception to all older blanket destructive-operation prohibitions, not authorization to create new infrastructure or change other databases.
 
+## Owner directive — Natural BM + familiar English IT terminology (3 December 2026)
+
+- UI uses natural Malaysian Malay as the main language, mixed with familiar English IT terms when clearer: Dashboard, Login/Logout, Link/Unlink akaun, role, permission, password, username, reset, filter, dark/light mode, upload/download, pending and MFA. Avoid forced translations such as Papan Pemuka and nyahpaut. Use Aktif/Tidak aktif for account statuses.
+- Preserve clear HR domain terminology (Cuti Tahunan, Kelayakan, Tabung Cuti, Penempatan, Pelarasan, Sokongan & kelulusan, Pengesahan HR). Prefer specific Malay workflow statuses over generic Pending when the distinction matters. Do not mix English for its own sake.
+- Apply consistently to visible menus, buttons, labels, validation, notifications and help text across desktop/mobile and light/dark modes. Keep database codes, route names, permission keys, policy semantics and SRS/RTM unchanged. Review generated UI strings in context; do not blindly translate technical identifiers.
+
 ## Scope and authority
 
 - Treat the repository's SRS, RTM, decisions and current handoff as the source of truth. Requirements are DRAFT unless explicitly approved; a commit or merge is not HR/IT sign-off.

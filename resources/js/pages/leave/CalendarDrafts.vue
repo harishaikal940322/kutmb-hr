@@ -222,7 +222,7 @@ function submit() {
                     <div v-show="tab==='confirmation'" class="space-y-3">
                         <h3 class="font-semibold">Semak dan sahkan versi</h3>
                         <ol class="space-y-2 rounded-lg border border-border p-3 text-sm">
-                            <li>1. Versi draf direkodkan.</li><li>2. Semak semua cuti umum dan pautan cuti gantian.</li><li>3. {{ confirmed(selected)?'Pengesahan simulasi direkodkan; versi terkunci.':'Sahkan kelengkapan data dan jalankan pengesahan simulasi.' }}</li>
+                            <li>1. Versi draf direkodkan.</li><li>2. Semak semua cuti umum dan rujukan cuti gantian kepada cuti asal.</li><li>3. {{ confirmed(selected)?'Pengesahan simulasi direkodkan; versi terkunci.':'Sahkan kelengkapan data dan jalankan pengesahan simulasi.' }}</li>
                         </ol>
                         <p v-if="selected.confirmed_at" class="text-sm text-muted-foreground">Disahkan: {{ selected.confirmed_at }} · ID pegawai {{ selected.confirmed_by }}</p>
                         <p v-if="selected.superseded_by" class="text-sm text-muted-foreground">Versi ini diganti oleh kalendar #{{ selected.superseded_by }}. Rekod asal kekal sebagai sejarah.</p>

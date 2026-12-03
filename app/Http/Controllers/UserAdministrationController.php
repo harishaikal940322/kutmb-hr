@@ -90,7 +90,7 @@ class UserAdministrationController extends Controller
             $this->audit($actor, $target, 'roles_changed', ['roles']);
         }, 3);
 
-        return back()->with('success', 'Peranan dikemas kini.');
+        return back()->with('success', 'Role dikemas kini.');
     }
 
     public function updateStatus(Request $request, User $user): RedirectResponse
@@ -143,7 +143,7 @@ class UserAdministrationController extends Controller
     {
         $roles = $this->access->grantableRoles()->whereIn('roles.id', $ids)->orderBy('roles.id')->lockForUpdate()->get();
         if ($roles->count() !== count($ids)) {
-            throw ValidationException::withMessages(['role_ids' => 'Pilih peranan yang dibenarkan sahaja.']);
+            throw ValidationException::withMessages(['role_ids' => 'Pilih role yang dibenarkan sahaja.']);
         }
 
         return $roles;

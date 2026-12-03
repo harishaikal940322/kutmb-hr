@@ -8,15 +8,15 @@ import { Spinner } from '@/components/ui/spinner';
 
 defineOptions({
     layout: {
-        title: 'Confirm your password',
+        title: 'Sahkan password anda',
         description:
-            'Re-enter your password before changing account security settings.',
+            'Masukkan semula password sebelum mengubah tetapan keselamatan akaun.',
     },
 });
 </script>
 
 <template>
-    <Head title="Confirm password" />
+    <Head title="Sahkan password" />
     <p class="mb-5 text-sm leading-6 text-muted-foreground">
         For your security, confirm your password before setting up an
         authenticator.
@@ -44,7 +44,7 @@ defineOptions({
         </div>
         <Button type="submit" size="lg" class="w-full" :disabled="processing">
             <Spinner v-if="processing" />
-            Confirm password
+            Sahkan password
         </Button>
     </Form>
 </template>

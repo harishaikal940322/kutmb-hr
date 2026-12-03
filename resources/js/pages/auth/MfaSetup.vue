@@ -40,7 +40,7 @@ defineOptions({
         role="alert"
     >
         <h2 id="recovery-codes-heading" class="font-semibold">
-            Save your one-time recovery codes
+            Simpan recovery code anda (sekali guna)
         </h2>
         <p class="text-sm leading-5 text-muted-foreground">
             Each code works once if you cannot access your authenticator. These

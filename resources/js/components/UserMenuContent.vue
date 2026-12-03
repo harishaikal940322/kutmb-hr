@@ -37,7 +37,7 @@ const toggleAppearance = () => {
     <DropdownMenuItem :as-child="true">
         <Link :href="profile()" class="block w-full cursor-pointer">
             <UserRound class="mr-2 h-4 w-4" />
-            My Profile
+            Profil Saya
         </Link>
     </DropdownMenuItem>
     <DropdownMenuSeparator />
@@ -49,8 +49,8 @@ const toggleAppearance = () => {
         <Moon v-else class="mr-2 h-4 w-4" />
         {{
             appearance === 'dark'
-                ? 'Switch to light mode'
-                : 'Switch to dark mode'
+                ? 'Tukar ke light mode'
+                : 'Tukar ke dark mode'
         }}
     </DropdownMenuItem>
     <DropdownMenuSeparator />
@@ -63,7 +63,7 @@ const toggleAppearance = () => {
             data-test="logout-button"
         >
             <LogOut class="mr-2 h-4 w-4" />
-            Log out
+            Logout
         </Link>
     </DropdownMenuItem>
 </template>

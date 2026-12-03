@@ -139,10 +139,10 @@ async function previewProrata(row: Employee) {
         if (response.ok) {
             prorataResult.value = result as ProrataResult;
         } else {
-            prorataError.value = response.status === 422 ? result.message : 'Pratonton tidak tersedia.';
+            prorataError.value = response.status === 422 ? result.message : 'Preview tidak tersedia.';
         }
     } catch {
-        if (sequence === previewSequence && expanded.value === row.id && props.filters.year === year) prorataError.value = 'Pratonton tidak tersedia.';
+        if (sequence === previewSequence && expanded.value === row.id && props.filters.year === year) prorataError.value = 'Preview tidak tersedia.';
     } finally {
         if (sequence === previewSequence) prorataLoading.value = false;
     }
@@ -317,13 +317,13 @@ function date(value: string | null) {
                                                 <div class="grid gap-3 sm:grid-cols-3">
                                                     <div><p class="text-xs text-muted-foreground">Tempoh lengkap</p><p class="mt-1 text-lg font-semibold">{{ row.rate_suggestion.completed_years === null ? '—' : row.rate_suggestion.completed_years + ' tahun' }}</p></div>
                                                     <div><p class="text-xs text-muted-foreground">Band</p><p class="mt-1 text-lg font-semibold">{{ row.rate_suggestion.band ?? '—' }}</p></div>
-                                                    <div><p class="text-xs text-muted-foreground">{{ row.rate_suggestion.status === 'PROBATION' ? 'Kredit probation (belum dipos)' : 'Kadar tahunan cadangan' }}</p><p class="mt-1 text-xl font-semibold text-primary">{{ days(row.rate_suggestion.annual_half_day_units ?? row.rate_suggestion.probation_half_day_units) }}</p></div>
+                                                    <div><p class="text-xs text-muted-foreground">{{ row.rate_suggestion.status === 'PROBATION' ? 'Kredit probation (belum direkodkan)' : 'Kadar tahunan cadangan' }}</p><p class="mt-1 text-xl font-semibold text-primary">{{ days(row.rate_suggestion.annual_half_day_units ?? row.rate_suggestion.probation_half_day_units) }}</p></div>
                                                 </div>
                                                 <p class="text-sm text-muted-foreground">{{ row.rate_suggestion.message }}</p>
-                                                <div v-if="canConfirmEntitlement" class="flex flex-wrap items-center gap-2"><button type="button" class="min-h-10 rounded-lg border border-border px-3 text-sm font-semibold disabled:opacity-50" :disabled="row.rate_suggestion.status !== 'SUGGESTED' || row.rate_suggestion.annual_half_day_units === null" @click="useConfiguredRate(row)">Guna kadar untuk pratonton</button><span v-if="row.rate_suggestion.status !== 'SUGGESTED'" class="text-xs text-muted-foreground">Kadar berstruktur yang sepadan diperlukan.</span></div>
+                                                <div v-if="canConfirmEntitlement" class="flex flex-wrap items-center gap-2"><button type="button" class="min-h-10 rounded-lg border border-border px-3 text-sm font-semibold disabled:opacity-50" :disabled="row.rate_suggestion.status !== 'SUGGESTED' || row.rate_suggestion.annual_half_day_units === null" @click="useConfiguredRate(row)">Guna kadar untuk preview</button><span v-if="row.rate_suggestion.status !== 'SUGGESTED'" class="text-xs text-muted-foreground">Kadar berstruktur yang sepadan diperlukan.</span></div>
                                             </section>
                                             <section v-if="expanded === row.id" class="mt-4 space-y-3 rounded-lg border border-border bg-card p-4">
-                                                <div><h2 class="font-semibold">Kapasiti Tabung Cuti</h2><p class="mt-1 text-xs text-muted-foreground">Had berdasarkan kadar tahunan penuh yang disahkan secara berasingan untuk {{ filters.year }}, bukan jumlah AL selepas prorata. Baki dipos ialah baki Tabung semasa.</p></div>
+                                                <div><h2 class="font-semibold">Kapasiti Tabung Cuti</h2><p class="mt-1 text-xs text-muted-foreground">Had berdasarkan kadar tahunan penuh yang disahkan secara berasingan untuk {{ filters.year }}, bukan jumlah AL selepas prorata. Baki lejar ialah baki Tabung semasa sebelum mengambil kira tempahan pending.</p></div>
                                                 <div class="grid gap-3 sm:grid-cols-3">
                                                     <div><p class="text-xs text-muted-foreground">Had disahkan</p><p class="mt-1 text-xl font-semibold">{{ days(row.tabung_capacity.cap_units) }}</p></div>
                                                     <div><p class="text-xs text-muted-foreground">Baki Tabung semasa</p><p class="mt-1 text-xl font-semibold">{{ row.tabung_capacity.posted_units === null ? 'Tiada akaun' : days(row.tabung_capacity.posted_units) }}</p></div>
@@ -398,7 +398,7 @@ function date(value: string | null) {
                                                         <div><p class="text-xs text-muted-foreground">Bulan layak</p><p class="mt-1 text-lg font-semibold">{{ prorataResult.eligible_months }} / 12</p></div>
                                                         <div><p class="text-xs text-muted-foreground">Hasil pengiraan</p><p class="mt-1 text-xl font-semibold text-primary">{{ days(prorataResult.prorated_half_day_units) }}</p></div>
                                                     </div>
-                                                    <p class="text-xs text-muted-foreground">Pratonton sahaja. Tiada perubahan kepada baki atau lejar. Kes penamatan memerlukan semakan penyelesaian HR.</p>
+                                                    <p class="text-xs text-muted-foreground">Preview sahaja. Tiada perubahan kepada baki atau lejar. Kes penamatan memerlukan semakan penyelesaian HR.</p>
                                                     <button v-if="prorataResult.can_use_for_confirmation && ['NO_ACCOUNT', 'UNCONFIRMED'].includes(row.entitlement_status)" type="button" class="min-h-10 rounded-lg border border-border px-3 text-sm font-semibold" @click="useProrata">Guna hasil untuk pengesahan</button>
                                                 </div>
                                                 <p v-if="prorataError" role="alert" class="text-sm text-destructive">{{ prorataError }}</p>
@@ -434,7 +434,7 @@ function date(value: string | null) {
                                                     </label>
                                                 </fieldset>
                                                 <p v-for="error in confirmation.errors" :key="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
-                                                <p v-if="row.new_hire && (!confirmation.eligibility_effective_on || confirmation.annual_units === null)" class="text-xs text-muted-foreground">Lengkapkan pratonton prorata dan tarikh kelayakan dahulu.</p>
+                                                <p v-if="row.new_hire && (!confirmation.eligibility_effective_on || confirmation.annual_units === null)" class="text-xs text-muted-foreground">Lengkapkan preview prorata dan tarikh kelayakan dahulu.</p>
                                                 <button type="submit" :disabled="confirmation.processing || !Number(confirmation.units) || !confirmation.reference.trim() || (row.new_hire && (!confirmation.eligibility_effective_on || confirmation.annual_units === null))" class="min-h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
                                                     {{ confirmation.processing ? 'Mengesahkan…' : 'Sahkan kelayakan' }}
                                                 </button>

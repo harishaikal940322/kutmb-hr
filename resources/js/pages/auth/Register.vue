@@ -119,7 +119,7 @@ defineOptions({
             </div>
 
             <div class="grid gap-2">
-                <Label for="password_confirmation">Confirm password</Label>
+                <Label for="password_confirmation">Sahkan password</Label>
                 <PasswordInput
                     id="password_confirmation"
                     name="password_confirmation"
@@ -166,7 +166,7 @@ defineOptions({
             :href="login()"
             class="font-medium text-foreground underline underline-offset-4"
         >
-            Log in
+            Login
         </Link>
     </p>
 </template>

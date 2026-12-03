@@ -82,11 +82,11 @@ return [
             'description' => 'View HR leave balances, status summaries and attendance review records; no private reasons.',
             'group' => 'Annual leave', 'submodule' => 'Laporan', 'action' => 'View', 'system_only' => false,
         ], 'leave.year-end.post' => [
-            'label' => 'Pos pindahan tutup tahun',
+            'label' => 'Rekod pindahan tutup tahun',
             'description' => 'Explicitly post a supported positive year-close transfer after reviewing the balances.',
             'group' => 'Annual leave', 'submodule' => 'Tutup tahun', 'action' => 'Post', 'system_only' => false,
         ], 'leave.year-end.preview' => [
-            'label' => 'Pratonton tutup tahun',
+            'label' => 'Preview tutup tahun',
             'description' => 'Preview eligible carry-forward using recorded balances and explicit confirmed cap input.',
             'group' => 'Annual leave', 'submodule' => 'Tutup tahun', 'action' => 'Preview', 'system_only' => false,
         ], 'leave.request.record-on-behalf' => [
@@ -187,7 +187,7 @@ return [
         ],
         ...(in_array($appEnvironment, ['local', 'testing'], true) ? [
             'staff-v1' => [
-                'label' => 'Staf', 'description' => 'Profil dan permohonan cuti sendiri; pautan pekerja diperlukan.',
+                'label' => 'Staf', 'description' => 'Profil dan permohonan cuti sendiri; akaun perlu dilink kepada rekod pekerja.',
                 'permissions' => ['hr.profile.self.view', 'leave.request.self', 'leave.calendar.team.view'],
             ],
             'hr-executive-v1' => [

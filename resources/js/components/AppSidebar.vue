@@ -24,7 +24,7 @@ import { administrationNavigation, visibleAdministrationNavigation } from '@/lib
 
 const mainNavItems: NavItem[] = [
     {
-        title: 'Papan Pemuka',
+        title: 'Dashboard',
         href: dashboard(),
         icon: LayoutGrid,
     },

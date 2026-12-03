@@ -39,13 +39,13 @@ class KeycloakController extends Controller
             $subject = config('services.keycloak.subject');
             $username = config('services.keycloak.username');
             if (! is_string($subject) || $subject === '' || ! is_string($username) || $username === '' || ! hash_equals($subject, (string) $identity->getId())) {
-                return to_route('login')->with('status', 'Akaun SSO belum dipautkan.');
+                return to_route('login')->with('status', 'Akaun SSO belum dilink.');
             }
             $user = User::query()->where('username_canonical', Username::canonicalize($username))->where('status', 'ACTIVE')->first();
         } catch (Throwable $exception) {
             report($exception);
 
-            return to_route('login')->with('status', 'Log masuk SSO gagal. Sila cuba lagi.');
+            return to_route('login')->with('status', 'Login SSO gagal. Sila cuba lagi.');
         }
 
         if (! $user) {

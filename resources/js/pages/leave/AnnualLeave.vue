@@ -82,7 +82,7 @@ function submitRequest() {
                     <div v-if="access.needs_employee || access.needs_office || access.needs_unit" class="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-4 text-sm leading-6">
                         <Info class="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                         <div class="space-y-1">
-                            <p v-if="access.needs_employee">Akaun ini perlu dipautkan kepada rekod pekerja oleh HR sebelum urusan cuti sendiri atau jadual unit tersedia.</p>
+                            <p v-if="access.needs_employee">HR perlu link akaun ini kepada rekod pekerja sebelum urusan cuti sendiri atau jadual unit tersedia.</p>
                             <p v-if="access.needs_unit">Jadual unit memerlukan rekod pekerja aktif dan satu penempatan unit aktif yang sah.</p>
                             <p v-if="access.needs_office">Akaun ini mempunyai permission kelulusan, tetapi belum mempunyai penetapan jawatan pelulus yang berkuat kuasa.</p>
                         </div>
@@ -152,7 +152,7 @@ function submitRequest() {
                         <ShieldCheck class="size-8 text-muted-foreground" aria-hidden="true" />
                         <h2 class="font-semibold">{{ access.can_manage_calendar || access.can_manage_policy ? 'Pengurusan cuti' : access.technical ? 'Akses pentadbiran teknikal' : 'Tiada submodul dalam skop semasa' }}</h2>
                         <p v-if="access.can_manage_calendar || access.can_manage_policy" class="text-sm leading-6 text-muted-foreground">Gunakan sub-sidebar untuk mengurus kalendar atau dasar cuti yang dibenarkan.</p>
-                        <p v-else class="text-sm leading-6 text-muted-foreground">Kebenaran modul, pautan pekerja dan penetapan pegawai ditentukan oleh rekod sebenar. Akses teknikal tidak memberikan kuasa membaca atau meluluskan cuti.</p>
+                        <p v-else class="text-sm leading-6 text-muted-foreground">Akses modul, link akaun pekerja dan penetapan pegawai ditentukan oleh rekod sebenar. Akses teknikal tidak memberikan kuasa membaca atau meluluskan cuti.</p>
                     </section>
                 </div>
             </section>

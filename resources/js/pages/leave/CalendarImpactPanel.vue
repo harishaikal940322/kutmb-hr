@@ -54,7 +54,7 @@ async function load(next = 1) {
         const result: Preview = await response.json();
         if (!current.signal.aborted) { data.value = result; page.value = result.page; }
     } catch {
-        if (!current.signal.aborted) error.value = 'Pratonton gagal dimuatkan. Muat semula atau semak akses anda.';
+        if (!current.signal.aborted) error.value = 'Preview gagal dimuatkan. Muat semula atau semak akses anda.';
     } finally {
         if (!current.signal.aborted) busy.value = false;
     }
@@ -69,7 +69,7 @@ onUnmounted(() => controller?.abort());
             <div><h3 class="font-semibold">Semakan impak pindaan kalendar</h3><p class="text-xs text-muted-foreground">Bandingkan draf dengan versi disahkan sebelum sebarang rekonsiliasi.</p></div>
             <button type="button" :disabled="busy" class="rounded-lg border border-input px-3 py-2 text-xs font-medium hover:bg-muted disabled:opacity-50" @click="load()"> {{ busy ? 'Menyemak…' : 'Muat semula' }} </button>
         </div>
-        <p v-if="busy" role="status" class="text-sm text-muted-foreground">Memuatkan pratonton…</p>
+        <p v-if="busy" role="status" class="text-sm text-muted-foreground">Memuatkan preview…</p>
         <p v-else-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
         <p v-else-if="data?.reason" class="rounded-lg border border-border p-3 text-sm text-muted-foreground">{{ data.reason }}</p>
         <template v-else-if="data">
@@ -115,7 +115,7 @@ onUnmounted(() => controller?.abort());
                 </div>
                 <CompactTablePagination label="Halaman calon semakan" :total="data.total" :page="page" :page-size="10" :busy="busy" @change="load" />
             </div>
-            <p class="text-xs text-muted-foreground">Pratonton menggunakan julat asal jika tersedia, atau julat sesi untuk rekod lama. Ini bukan jumlah refund. Rekod lama tanpa julat asal, pembatalan separa, penggunaan sebenar dan sumber baki perlu disahkan sebelum pengiraan muktamad. Guard turut mengambil kira sejarah versi; jumlahnya boleh berbeza daripada calon semakan.</p>
+            <p class="text-xs text-muted-foreground">Preview menggunakan julat asal jika tersedia, atau julat sesi untuk rekod lama. Ini bukan jumlah refund. Rekod lama tanpa julat asal, pembatalan separa, penggunaan sebenar dan sumber baki perlu disahkan sebelum pengiraan muktamad. Guard turut mengambil kira sejarah versi; jumlahnya boleh berbeza daripada calon semakan.</p>
             <form class="space-y-3 rounded-lg border border-border p-3" @submit.prevent="activate">
                 <h4 class="font-semibold">Pengaktifan pindaan</h4>
                 <p class="text-xs text-muted-foreground">Pindaan boleh diaktifkan tanpa konflik atau bersama rekonsiliasi AL masa hadapan di peringkat pertama yang disokong. Versi asal dan sejarah dikekalkan.</p>

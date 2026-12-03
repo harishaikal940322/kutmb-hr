@@ -12,7 +12,7 @@ const statuses = {
     cap: ['Impak dikira', 'Pengurus HR sahkan had Tabung'],
     prepare: ['Had disahkan', 'Eksekutif atau Pengurus HR sediakan top-up AL'],
     decision: ['Menunggu keputusan', 'Pengurus HR bebas semak top-up AL'],
-    posted: ['Selesai', 'Transaksi AL dipos'],
+    posted: ['Selesai', 'Transaksi AL (lejar)'],
     rejected: ['Ditolak', 'Semakan HR'],
 } as const;
 type Status = keyof typeof statuses;
@@ -44,14 +44,14 @@ function load(page = 1, criteria: Filters = filters) {
             </div>
             <div class="flex flex-wrap gap-2">
                 <Link v-if="canEmployment" :class="button" href="/employees/promotions/create">Rekod kenaikan pangkat baharu</Link>
-                <Link v-if="canRecord" :class="button" :href="promotionPath + '/create'">Paut rekod sedia ada</Link>
+                <Link v-if="canRecord" :class="button" :href="promotionPath + '/create'">Link rekod sedia ada</Link>
             </div>
         </header>
         <form class="grid gap-3 rounded-xl border border-border bg-card p-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(5rem,0.6fr)_auto]" @submit.prevent="load()">
             <label :class="field"><span>Cari kes atau pekerja</span><input v-model="filters.q" :class="input" type="search" maxlength="100" placeholder="Rujukan, nama atau no. pekerja" /></label>
             <label :class="field"><span>Status</span><select v-model="filters.status" :class="input"><option value="">Semua status</option><option v-for="(status, key) in statuses" :key="key" :value="key">{{ status[0] }}</option></select></label>
             <label :class="field"><span>Tahun</span><input v-model="filters.year" :class="input" type="number" min="2000" max="9999" placeholder="Semua" /></label>
-            <div class="flex items-end"><button :class="button" :disabled="busy" type="submit">{{ busy ? 'Menapis…' : 'Tapis' }}</button></div>
+            <div class="flex items-end"><button :class="button" :disabled="busy" type="submit">{{ busy ? 'Filtering…' : 'Filter' }}</button></div>
         </form>
         <section aria-label="Senarai kes" class="overflow-hidden rounded-xl border border-border bg-card">
             <div class="overflow-x-auto focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" tabindex="0" role="region" aria-label="Jadual kes pelarasan kenaikan pangkat">

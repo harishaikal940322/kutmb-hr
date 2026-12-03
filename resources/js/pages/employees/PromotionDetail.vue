@@ -8,7 +8,7 @@ defineOptions({ layout: { breadcrumbs: [{ title: 'Pekerja', href: '/employees' }
 const confirm = useForm({ acknowledged: false });
 const link = useForm({});
 const reason = computed(() => confirm.processing ? 'Pengesahan sedang diproses.' : props.case.confirmed_at ? 'Rekod penempatan sudah disahkan.' : props.confirmReason ?? (!confirm.acknowledged ? 'Sahkan semakan dokumen HR dahulu.' : ''));
-const linkReason = computed(() => link.processing ? 'Pautan sedang disediakan.' : !props.case.confirmed_at ? 'Sahkan rekod pekerjaan dahulu.' : props.case.leave_state === 'NO_CHANGE' ? 'Tiada perubahan kadar cuti berdasarkan dasar yang disahkan.' : props.case.leave_state === 'LINKED' ? 'Kes cuti telah dipaut.' : '');
+const linkReason = computed(() => link.processing ? 'Link sedang disediakan.' : !props.case.confirmed_at ? 'Sahkan rekod pekerjaan dahulu.' : props.case.leave_state === 'NO_CHANGE' ? 'Tiada perubahan kadar cuti berdasarkan dasar yang disahkan.' : props.case.leave_state === 'LINKED' ? 'Kes cuti telah dilink.' : '');
 const primary = 'inline-flex min-h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50';
 function save() { if (!reason.value) confirm.post('/employees/promotions/' + props.case.id + '/confirm', { preserveScroll: true }); }
 function attach() { if (!linkReason.value && props.canLink) link.post('/employees/promotions/' + props.case.id + '/link', { preserveScroll: true }); }
@@ -38,11 +38,11 @@ function attach() { if (!linkReason.value && props.canLink) link.post('/employee
                 <Link v-if="props.case.assignment_id" :href="'/employees/' + props.case.employee_id" class="text-sm font-medium text-primary hover:underline">Lihat sejarah penempatan pekerja</Link>
             </li>
             <li class="space-y-3 rounded-xl border border-border bg-card p-4">
-                <div class="flex items-center justify-between gap-2"><h2 class="font-semibold">4. Impak kepada Cuti Tahunan</h2><span class="rounded-md bg-secondary px-2 py-1 text-xs font-medium text-secondary-foreground">{{ props.case.leave_state === 'LINKED' ? 'Kes cuti dipaut' : props.case.leave_state === 'NO_CHANGE' ? 'Kadar kekal' : 'Menunggu semakan' }}</span></div>
+                <div class="flex items-center justify-between gap-2"><h2 class="font-semibold">4. Impak kepada Cuti Tahunan</h2><span class="rounded-md bg-secondary px-2 py-1 text-xs font-medium text-secondary-foreground">{{ props.case.leave_state === 'LINKED' ? 'Kes cuti dilink' : props.case.leave_state === 'NO_CHANGE' ? 'Kadar kekal' : 'Menunggu semakan' }}</span></div>
                 <p v-if="props.case.leave_state === 'NO_CHANGE'" class="text-sm text-muted-foreground">Kadar tahunan lama dan baharu yang dikonfigurasi adalah sama. Tiada top-up automatik.</p>
                 <p v-else class="text-sm text-muted-foreground">Kes cuti mengurus prorata, had Tabung dan pengesahan top-up secara berasingan. Kadar belum disahkan atau kes kompleks memerlukan semakan HR; tiada kredit automatik.</p>
                 <Link v-if="props.case.leave_case_id && canLeave" :href="'/leave/annual/promotions/' + props.case.leave_case_id" :class="primary">Buka kes pelarasan cuti</Link>
-                <template v-else-if="canLink"><button :class="primary" type="button" :disabled="!!linkReason" @click="attach">Pautkan kes pelarasan cuti</button><p v-if="linkReason" class="text-sm text-muted-foreground">{{ linkReason }}</p></template>
+                <template v-else-if="canLink"><button :class="primary" type="button" :disabled="!!linkReason" @click="attach">Link kes pelarasan cuti</button><p v-if="linkReason" class="text-sm text-muted-foreground">{{ linkReason }}</p></template>
                 <p v-else-if="props.case.leave_state === 'PENDING'" class="text-sm text-muted-foreground">Pegawai HR dengan akses pelarasan cuti perlu memautkan kes ini.</p>
                 <p v-for="(error, key) in link.errors" :key="key" role="alert" class="text-sm text-destructive">{{ error }}</p>
             </li>

@@ -22,9 +22,15 @@ class PermissionCatalog
         $rows = [];
 
         foreach ($this->definitions() as $code => $definition) {
+            $label = (string) ($storedLabels[$code] ?? $definition['label']);
+            $label = match ($label) {
+                'Pos pindahan tutup tahun' => 'Rekod pindahan tutup tahun',
+                'Pratonton tutup tahun' => 'Preview tutup tahun',
+                default => $label,
+            };
             $rows[] = [
                 'code' => $code,
-                'label' => (string) ($storedLabels[$code] ?? $definition['label']),
+                'label' => $label,
                 'description' => $definition['description'],
                 'group' => $definition['group'],
                 'submodule' => $definition['submodule'],

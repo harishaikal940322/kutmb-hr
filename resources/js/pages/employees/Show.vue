@@ -150,8 +150,8 @@ function formatDate(value: string | null) {
                         <span class="flex min-w-0 items-center gap-3">
                             <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold tracking-wide text-primary">AK</span>
                             <span class="min-w-0">
-                                <span class="block text-sm font-semibold text-foreground">Pautan akaun pengguna</span>
-                                <span class="mt-0.5 block text-xs leading-5 text-muted-foreground">Paut atau nyahpaut akaun sistem kepada rekod pekerja.</span>
+                                <span class="block text-sm font-semibold text-foreground">Link akaun pengguna</span>
+                                <span class="mt-0.5 block text-xs leading-5 text-muted-foreground">Paut atau unlink akaun sistem kepada rekod pekerja.</span>
                             </span>
                         </span>
                         <svg class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

@@ -9,7 +9,7 @@ import { dashboard } from '@/routes';
 defineOptions({
     layout: {
         breadcrumbs: [
-            { title: 'Papan Pemuka', href: dashboard() },
+            { title: 'Dashboard', href: dashboard() },
             { title: 'Profil Saya', href: '/profile' },
             { title: 'Maklumat Pekerja', href: '/employee-profile' },
         ],

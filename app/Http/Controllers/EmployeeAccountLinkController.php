@@ -23,16 +23,16 @@ class EmployeeAccountLinkController extends Controller
                 $employee = DB::table('employees')->where('id', $employeeId)->lockForUpdate()->first();
                 abort_if($employee === null, 404);
                 if (DB::table('leave_employee_history_markers')->where('employee_id', $employeeId)->exists()) {
-                    throw ValidationException::withMessages(['user_id' => 'Perubahan pautan tidak tersedia selepas sejarah cuti diwujudkan.']);
+                    throw ValidationException::withMessages(['user_id' => 'Perubahan link akaun tidak tersedia selepas sejarah cuti diwujudkan.']);
                 }
                 $actorId = (int) $request->user()->getKey();
                 $newId = isset($data['user_id']) ? (int) $data['user_id'] : null;
                 $oldId = $employee->user_id === null ? null : (int) $employee->user_id;
                 if ($actorId === $newId || $actorId === $oldId) {
-                    throw ValidationException::withMessages(['user_id' => 'Pautan sendiri memerlukan pegawai lain yang diberi kuasa.']);
+                    throw ValidationException::withMessages(['user_id' => 'Link akaun sendiri memerlukan pegawai lain yang diberi kuasa.']);
                 }
                 if ($newId === $oldId || ($oldId !== null && $newId !== null)) {
-                    throw ValidationException::withMessages(['user_id' => 'Nyahpaut akaun sedia ada sebelum membuat pautan baharu.']);
+                    throw ValidationException::withMessages(['user_id' => 'Unlink akaun sedia ada sebelum link akaun baharu.']);
                 }
                 if ($newId !== null) {
                     $user = DB::table('users')->where('id', $newId)->lockForUpdate()->first();
@@ -52,9 +52,9 @@ class EmployeeAccountLinkController extends Controller
                 ]);
             }, 3);
         } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages(['user_id' => 'Akaun sudah dipaut kepada pekerja lain.']);
+            throw ValidationException::withMessages(['user_id' => 'Akaun sudah dilink kepada pekerja lain.']);
         }
 
-        return to_route('employees.show', $employeeId)->with('success', 'Pautan akaun dikemas kini.');
+        return to_route('employees.show', $employeeId)->with('success', 'Link akaun dikemas kini.');
     }
 }

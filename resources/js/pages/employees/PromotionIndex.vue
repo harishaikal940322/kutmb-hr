@@ -14,9 +14,9 @@ function load(page = 1, q = search.value) {
 }
 function status(row: Row) {
     if (!row.confirmed_at) return 'Draf · menunggu pengesahan HR';
-    if (row.leave_state === 'LINKED') return 'Disahkan · kes cuti dipaut';
+    if (row.leave_state === 'LINKED') return 'Disahkan · kes cuti dilink';
     if (row.leave_state === 'NO_CHANGE') return 'Disahkan · kadar cuti kekal';
-    return 'Disahkan · impak cuti belum dipaut';
+    return 'Disahkan · impak cuti belum dilink';
 }
 </script>
 

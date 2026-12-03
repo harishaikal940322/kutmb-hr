@@ -54,20 +54,20 @@ async function review() {
         const data = await response.json();
         if (signature.value !== requested) return;
         if (!response.ok) {
-            error.value = (Object.values(data.errors ?? {}).flat().join(' ') || data.message || 'Pratonton gagal.');
+            error.value = (Object.values(data.errors ?? {}).flat().join(' ') || data.message || 'Preview gagal.');
             return;
         }
         preview.value = data as Preview; form.preview_token = data.token; form.key = crypto.randomUUID();
         previewPage.value = 1; excludedPage.value = 1;
     } catch {
-        if (signature.value === requested) error.value = 'Pratonton gagal. Semak sambungan dan cuba lagi.';
+        if (signature.value === requested) error.value = 'Preview gagal. Semak sambungan dan cuba lagi.';
     } finally { loading.value = false; }
 }
 function send() {
     if (!preview.value?.can_submit || !valid.value || loading.value || form.processing) return;
     form.units = payload.value.units;
     form.post(path, { preserveScroll: true, onSuccess: () => { form.reset(); amount.value = ''; preview.value = null; emit('submitted'); },
-        onError: () => { error.value = 'Permohonan tidak disimpan. Semak ralat atau sediakan pratonton baharu.'; } });
+        onError: () => { error.value = 'Permohonan tidak disimpan. Semak ralat atau sediakan preview baharu.'; } });
 }
 </script>
 <template>
@@ -101,7 +101,7 @@ function send() {
             <label :class="field">Rujukan bukti<input v-model="form.evidence_reference" required maxlength="120" :class="input" /></label>
         </div>
         <label :class="field">Sebab pelarasan<textarea v-model="form.reason" rows="2" required maxlength="1000" :class="input" /></label>
-        <button type="button" :class="button" :disabled="!valid || loading || form.processing" @click="review">{{ loading ? 'Menyemak…' : 'Pratonton pelarasan' }}</button>
+        <button type="button" :class="button" :disabled="!valid || loading || form.processing" @click="review">{{ loading ? 'Menyemak…' : 'Preview pelarasan' }}</button>
         <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
         <p v-for="(message, key) in form.errors" :key="key" role="alert" class="text-sm text-destructive">{{ message }}</p>
         <div v-if="preview" class="space-y-3 border-t border-border pt-3">
@@ -111,7 +111,7 @@ function send() {
                 <div class="rounded-md border border-border p-3"><p class="text-xs text-muted-foreground">Jumlah perubahan</p><p class="text-xl font-semibold">{{ days(payload.units * preview.eligible.length) }}</p></div>
             </div>
             <div class="rounded-md border border-border">
-                <div class="overflow-x-auto" role="region" tabindex="0" aria-label="Pratonton baki">
+                <div class="overflow-x-auto" role="region" tabindex="0" aria-label="Preview baki">
                     <table class="w-full min-w-[500px] text-left text-sm">
                         <thead class="bg-table-header text-table-header-foreground"><tr><th class="px-3 py-2">Pekerja</th><th class="px-3 py-2">Baki asal</th><th class="px-3 py-2">Tempahan</th><th class="px-3 py-2">Baki baharu</th></tr></thead>
                         <tbody class="divide-y divide-border">
@@ -120,7 +120,7 @@ function send() {
                         </tbody>
                     </table>
                 </div>
-                <CompactTablePagination :total="preview.eligible.length" :page="previewPage" :page-size="size" label="Halaman pratonton" @change="previewPage = $event" />
+                <CompactTablePagination :total="preview.eligible.length" :page="previewPage" :page-size="size" label="Halaman preview" @change="previewPage = $event" />
             </div>
             <div v-if="preview.excluded.length" class="rounded-md border border-border">
                 <p class="px-3 py-2 text-sm font-semibold">Pekerja dikecualikan</p>

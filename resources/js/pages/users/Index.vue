@@ -72,13 +72,13 @@ function saveProfile() {
 }
 function saveRoles() {
     if (!selected.value) return;
-    roles.put('/users/' + selected.value.id + '/roles', { preserveScroll: true, onSuccess: () => { notice.value = 'Peranan disimpan.'; } });
+    roles.put('/users/' + selected.value.id + '/roles', { preserveScroll: true, onSuccess: () => { notice.value = 'Role disimpan.'; } });
 }
 function changeStatus() {
     if (!selected.value) return;
     const target = props.users.find(user => user.id === selected.value?.id) ?? selected.value;
     state.status = target.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-    if (!window.confirm(state.status === 'INACTIVE' ? 'Nyahaktif akaun ini dan tamatkan sesinya?' : 'Aktifkan semula akaun ini?')) return;
+    if (!window.confirm(state.status === 'INACTIVE' ? 'Jadikan akaun ini tidak aktif dan tamatkan sesi login?' : 'Aktifkan semula akaun ini?')) return;
     state.patch('/users/' + target.id + '/status', { preserveScroll: true, onSuccess: () => { closePanel(); notice.value = 'Status akaun dikemas kini.'; } });
 }
 </script>
@@ -91,7 +91,7 @@ function changeStatus() {
                 <div class="space-y-2">
                     <p class="text-xs font-semibold tracking-[0.14em] text-primary uppercase">System Core · MOD-001</p>
                     <h1 id="users-heading" class="text-2xl font-semibold tracking-tight @min-[560px]/admin-content:text-3xl">Pengurusan Pengguna</h1>
-                    <p class="text-sm leading-6 text-muted-foreground">Urus akaun, peranan dan status akses sistem. Rekod pekerja diurus secara berasingan.</p>
+                    <p class="text-sm leading-6 text-muted-foreground">Urus akaun, role dan status akses sistem. Rekod pekerja diurus secara berasingan.</p>
                 </div>
                 <button v-if="canManage" type="button" :class="primaryClass" @click="openCreate"><Plus class="size-4" /> Tambah pengguna</button>
             </header>
@@ -105,11 +105,11 @@ function changeStatus() {
                 <form v-if="panel === 'create'" class="space-y-4" @submit.prevent="submitCreate">
                     <div class="grid gap-4 sm:grid-cols-2">
                         <label class="space-y-1 text-sm font-medium">Nama paparan<input v-model="create.display_name" :class="inputClass" required maxlength="255" /><span v-if="create.errors.display_name" class="text-xs text-destructive">{{ create.errors.display_name }}</span></label>
-                        <label class="space-y-1 text-sm font-medium">Nama pengguna<input v-model="create.username" :class="inputClass" required maxlength="64" autocomplete="off" /><span v-if="create.errors.username" class="text-xs text-destructive">{{ create.errors.username }}</span></label>
-                        <label class="space-y-1 text-sm font-medium">Kata laluan<input v-model="create.password" :class="inputClass" type="password" required :minlength="passwordMinimum" autocomplete="new-password" /><span v-if="create.errors.password" class="text-xs text-destructive">{{ create.errors.password }}</span><span class="block text-xs text-muted-foreground">Minimum {{ passwordMinimum }} aksara.</span></label>
-                        <label class="space-y-1 text-sm font-medium">Sahkan kata laluan<input v-model="create.password_confirmation" :class="inputClass" type="password" required autocomplete="new-password" /></label>
+                        <label class="space-y-1 text-sm font-medium">Username<input v-model="create.username" :class="inputClass" required maxlength="64" autocomplete="off" /><span v-if="create.errors.username" class="text-xs text-destructive">{{ create.errors.username }}</span></label>
+                        <label class="space-y-1 text-sm font-medium">Password<input v-model="create.password" :class="inputClass" type="password" required :minlength="passwordMinimum" autocomplete="new-password" /><span v-if="create.errors.password" class="text-xs text-destructive">{{ create.errors.password }}</span><span class="block text-xs text-muted-foreground">Minimum {{ passwordMinimum }} aksara.</span></label>
+                        <label class="space-y-1 text-sm font-medium">Sahkan password<input v-model="create.password_confirmation" :class="inputClass" type="password" required autocomplete="new-password" /></label>
                     </div>
-                    <fieldset class="space-y-2"><legend class="text-sm font-medium">Peranan awal</legend>
+                    <fieldset class="space-y-2"><legend class="text-sm font-medium">Role awal</legend>
                         <div class="grid gap-2 sm:grid-cols-2 @min-[760px]/admin-content:grid-cols-3">
                             <label v-for="item in grantableRoles" :key="item.id" class="flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm"><input v-model="create.role_ids" type="checkbox" :value="item.id" class="size-4 accent-primary" />{{ item.label }}</label>
                         </div>
@@ -123,18 +123,18 @@ function changeStatus() {
                         <button type="submit" :class="buttonClass" :disabled="profile.processing">Simpan profil</button>
                     </form>
                     <form class="space-y-3 border-t border-border pt-5" @submit.prevent="saveRoles">
-                        <fieldset class="space-y-2"><legend class="text-sm font-medium">Peranan pengguna</legend>
+                        <fieldset class="space-y-2"><legend class="text-sm font-medium">Role pengguna</legend>
                             <div class="grid gap-2 sm:grid-cols-2 @min-[760px]/admin-content:grid-cols-3">
                                 <label v-for="item in grantableRoles" :key="item.id" class="flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm"><input v-model="roles.role_ids" type="checkbox" :value="item.id" class="size-4 accent-primary" />{{ item.label }}</label>
                             </div>
                             <p v-if="roles.errors.role_ids" class="text-xs text-destructive">{{ roles.errors.role_ids }}</p>
                         </fieldset>
-                        <button type="submit" :class="buttonClass" :disabled="roles.processing">Simpan peranan</button>
-                        <p class="text-xs text-muted-foreground">Sesi pengguna ditamatkan apabila peranan diubah.</p>
+                        <button type="submit" :class="buttonClass" :disabled="roles.processing">Simpan role</button>
+                        <p class="text-xs text-muted-foreground">Sesi pengguna ditamatkan apabila role diubah.</p>
                     </form>
                     <div class="space-y-2 border-t border-border pt-5">
                         <p class="text-sm font-medium">Status akaun</p>
-                        <button type="button" :class="buttonClass" :disabled="state.processing" @click="changeStatus">{{ (users.find(user => user.id === selected?.id)?.status ?? selected.status) === 'ACTIVE' ? 'Nyahaktif akaun' : 'Aktifkan semula' }}</button>
+                        <button type="button" :class="buttonClass" :disabled="state.processing" @click="changeStatus">{{ (users.find(user => user.id === selected?.id)?.status ?? selected.status) === 'ACTIVE' ? 'Jadikan tidak aktif' : 'Aktifkan semula' }}</button>
                         <p v-if="state.errors.status" class="text-xs text-destructive">{{ state.errors.status }}</p>
                     </div>
                 </div>
@@ -143,7 +143,7 @@ function changeStatus() {
             <form class="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 @min-[960px]/admin-content:grid-cols-[minmax(0,1fr)_minmax(0,0.6fr)_minmax(0,0.8fr)_auto] @min-[960px]/admin-content:items-end" role="search" @submit.prevent="visitPage(1, true)">
                 <label class="space-y-1 text-sm font-medium">Carian<input v-model="search" :class="inputClass" type="search" placeholder="Nama atau nama pengguna" maxlength="100" /></label>
                 <label class="space-y-1 text-sm font-medium">Status<select v-model="status" :class="inputClass"><option value="">Semua status</option><option value="ACTIVE">Aktif</option><option value="INACTIVE">Tidak aktif</option></select></label>
-                <label class="space-y-1 text-sm font-medium">Peranan<select v-model="role" :class="inputClass"><option value="">Semua peranan</option><option v-for="item in roleOptions" :key="item.id" :value="item.id">{{ item.label }}</option></select></label>
+                <label class="space-y-1 text-sm font-medium">Role<select v-model="role" :class="inputClass"><option value="">Semua role</option><option v-for="item in roleOptions" :key="item.id" :value="item.id">{{ item.label }}</option></select></label>
                 <div class="flex gap-2"><button type="submit" :class="primaryClass" :disabled="loading"><Search class="size-4" /> Cari</button><button type="button" :class="buttonClass" @click="resetFilters">Reset</button></div>
             </form>
 
@@ -151,13 +151,13 @@ function changeStatus() {
                 <header class="flex items-center justify-between border-b border-border px-3 py-2.5"><div><h2 class="font-semibold">Senarai akaun</h2><p class="text-sm text-muted-foreground" aria-live="polite">{{ pagination.total }} pengguna</p></div><span v-if="loading" class="text-sm text-muted-foreground">Memuatkan…</span></header>
                 <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Jadual pengguna">
     <table class="w-full min-w-[36rem] text-left text-sm">
-        <thead class="bg-table-header text-xs text-table-header-foreground"><tr><th scope="col" class="px-3 py-2 font-semibold text-left">Pengguna</th><th scope="col" class="px-3 py-2 font-semibold text-left">Peranan</th><th scope="col" class="px-3 py-2 font-semibold text-left">Status</th><th scope="col" class="px-3 py-2 font-semibold text-right">Tindakan</th></tr></thead>
+        <thead class="bg-table-header text-xs text-table-header-foreground"><tr><th scope="col" class="px-3 py-2 font-semibold text-left">Pengguna</th><th scope="col" class="px-3 py-2 font-semibold text-left">Role</th><th scope="col" class="px-3 py-2 font-semibold text-left">Status</th><th scope="col" class="px-3 py-2 font-semibold text-right">Tindakan</th></tr></thead>
         <tbody><tr v-for="user in users" :key="user.id" class="border-t border-border hover:bg-muted/20">
 <td class="px-3 py-2 align-middle"><div class="flex items-center gap-2"><span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"><UsersRound class="size-4" aria-hidden="true" /></span><div class="min-w-0"><p class="break-words font-medium leading-5">{{ user.displayName }}</p><p class="break-all font-mono text-xs leading-4 text-muted-foreground">@{{ user.username }}</p></div></div></td>
-<td class="px-3 py-2 align-middle"><div class="flex flex-wrap gap-1"><span v-for="item in user.roles" :key="item.id" class="rounded bg-muted px-1.5 py-0.5 text-xs">{{ item.label }}</span><span v-if="!user.roles.length" class="text-xs text-muted-foreground">Tiada peranan</span></div></td>
+<td class="px-3 py-2 align-middle"><div class="flex flex-wrap gap-1"><span v-for="item in user.roles" :key="item.id" class="rounded bg-muted px-1.5 py-0.5 text-xs">{{ item.label }}</span><span v-if="!user.roles.length" class="text-xs text-muted-foreground">Tiada role</span></div></td>
 <td class="px-3 py-2 align-middle"><span class="inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold" :class="user.status === 'ACTIVE' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-muted text-muted-foreground'">{{ user.status === 'ACTIVE' ? 'Aktif' : 'Tidak aktif' }}</span></td>
 <td class="px-3 py-2 align-middle text-right whitespace-nowrap"><button v-if="user.canManage" class="min-h-8 rounded-md border border-input px-2.5 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" type="button" @click="openEdit(user)">Urus</button><span v-else-if="canManage" class="inline-flex items-center gap-1 text-xs text-muted-foreground"><ShieldCheck class="size-3.5" /> Dilindungi</span><span v-else class="text-xs text-muted-foreground">Baca sahaja</span></td>
-</tr><tr v-if="!users.length"><td colspan="4" class="px-3 py-8 text-center text-sm text-muted-foreground">{{ activeFilter ? 'Tiada padanan. Cuba ubah penapis carian.' : 'Belum ada pengguna.' }}</td></tr></tbody>
+</tr><tr v-if="!users.length"><td colspan="4" class="px-3 py-8 text-center text-sm text-muted-foreground">{{ activeFilter ? 'Tiada padanan. Cuba ubah filter carian.' : 'Belum ada pengguna.' }}</td></tr></tbody>
     </table>
 </div>
 <CompactTablePagination :total="pagination.total" :page="pagination.currentPage" :page-size="pagination.perPage" :busy="loading" label="Halaman pengguna" @change="visitPage($event)" />

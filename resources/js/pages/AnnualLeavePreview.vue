@@ -983,14 +983,14 @@ const RequestTable = defineComponent({
                               h(
                                   'p',
                                   { class: 'font-medium' },
-                                  'Tiada permohonan untuk penapis ini',
+                                  'Tiada permohonan untuk filter ini',
                               ),
                               h(
                                   'p',
                                   {
                                       class: 'mt-1 text-sm text-muted-foreground',
                                   },
-                                  'Tukar penapis atau kata carian.',
+                                  'Tukar filter atau kata carian.',
                               ),
                           ]),
                 ],
@@ -2582,7 +2582,7 @@ const CalendarRow = defineComponent({
                                             class="size-4"
                                             aria-hidden="true"
                                         />
-                                        Penapis
+                                        Filter
                                     </button>
                                 </div>
                             </div>

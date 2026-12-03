@@ -188,7 +188,7 @@ class EmployeePromotionController extends Controller
                 throw ValidationException::withMessages(['workflow' => 'Kes ini belum disahkan atau tiada perubahan kadar cuti.']);
             }
             if ($case->leave_case_id === null && ! $this->tryLink($request, $case, $leave)) {
-                throw ValidationException::withMessages(['workflow' => 'Kes cuti belum dapat dipaut. Semak tarikh dan rekod pekerjaan.']);
+                throw ValidationException::withMessages(['workflow' => 'Kes cuti belum dapat dilink. Semak tarikh dan rekod pekerjaan.']);
             }
         }, 3);
 

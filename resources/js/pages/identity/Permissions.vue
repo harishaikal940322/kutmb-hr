@@ -64,7 +64,7 @@ const { page, total, visible, pageSize, setPage } = useCompactPagination(() => p
         <tbody><tr v-for="permission in visible" :key="permission.code" class="border-t border-border hover:bg-muted/20"><td class="px-3 py-2 align-middle"><p class="font-medium">{{ permission.label }}</p><p class="break-all font-mono text-xs text-muted-foreground">{{ permission.code }}</p><p class="max-w-xl text-xs leading-5 text-muted-foreground">{{ permission.description }}</p></td><td class="px-3 py-2 align-middle">{{ permission.group }}</td><td class="px-3 py-2 align-middle"><span class="rounded bg-muted px-1.5 py-0.5 text-xs whitespace-nowrap">{{ permission.systemOnly ? 'System only' : 'Assignable' }}</span></td></tr><tr v-if="!permissions.length"><td colspan="3" class="px-3 py-8 text-center text-sm text-muted-foreground">No permissions registered.</td></tr></tbody>
     </table>
 </div>
-<CompactTablePagination :total="total" :page="page" :page-size="pageSize" label="Halaman kebenaran" @change="setPage" />
+<CompactTablePagination :total="total" :page="page" :page-size="pageSize" label="Halaman permission" @change="setPage" />
             </section>
         </main>
     </SystemAdministrationWorkspace>

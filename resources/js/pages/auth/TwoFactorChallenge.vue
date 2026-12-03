@@ -22,7 +22,7 @@ defineOptions({
     <Head title="Verify sign-in" />
 
     <p class="mb-5 text-sm leading-6 text-muted-foreground">
-        Your password was accepted. Complete the second step to sign in.
+        Password betul. Lengkapkan pengesahan kedua untuk login.
     </p>
 
     <Form
@@ -85,7 +85,7 @@ defineOptions({
 
         <Button type="submit" size="lg" class="w-full" :disabled="processing">
             <Spinner v-if="processing" />
-            Verify and log in
+            Sahkan dan login
         </Button>
     </Form>
 </template>

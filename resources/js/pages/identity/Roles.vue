@@ -243,7 +243,7 @@ function deleteRole(role: Role) {
 </td></tr></template><tr v-if="!roles.length"><td colspan="5" class="px-3 py-8 text-center text-sm text-muted-foreground">No roles configured. Create a role to begin organizing system permissions.</td></tr></tbody>
     </table>
 </div>
-<CompactTablePagination :total="roleTotal" :page="rolePage" :page-size="rolePageSize" label="Halaman peranan" @change="setRolePage" />
+<CompactTablePagination :total="roleTotal" :page="rolePage" :page-size="rolePageSize" label="Halaman role" @change="setRolePage" />
 </div>
 </section>
 </main>

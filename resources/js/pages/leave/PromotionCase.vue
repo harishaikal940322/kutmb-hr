@@ -73,7 +73,7 @@ const panels = computed(() => [
     { title: 'Sahkan had penuh Tabung', role: 'Pengurus HR', status: props.case.cap ? 'Disahkan' : 'Belum disahkan', action: 'cap' },
     { title: 'Sediakan top-up AL', role: 'Eksekutif HR / Pengurus HR', status: props.case.adjustment ? 'Disediakan' : 'Belum disediakan', action: 'prepare' },
     { title: 'Semak dan putuskan top-up AL', role: 'Pengurus HR bebas', status: props.case.adjustment?.status === 'APPROVED' ? 'Diluluskan' : props.case.adjustment?.status === 'REJECTED' ? 'Ditolak' : 'Belum diputuskan', action: 'approve' },
-    { title: 'Pos dan rekod audit', role: 'Sistem', status: props.case.adjustment?.posting ? 'Dipos' : props.case.adjustment?.status === 'REJECTED' ? 'Top-up ditolak' : 'Belum dipos', action: null },
+    { title: 'Pos dan rekod audit', role: 'Sistem', status: props.case.adjustment?.posting ? 'Direkodkan' : props.case.adjustment?.status === 'REJECTED' ? 'Top-up ditolak' : 'Belum direkodkan', action: null },
 ] as const);
 </script>
 
@@ -83,7 +83,7 @@ const panels = computed(() => [
             <Link :href="promotionPath" :class="back">Kembali ke senarai kes</Link>
             <h1 class="text-2xl font-semibold tracking-tight">Kes {{ reference(props.case.id) }}</h1>
             <p class="font-medium">{{ props.case.employee.display_name }} <span :class="muted">· {{ props.case.employee.employee_no }}</span></p>
-            <p :class="muted">{{ props.case.employment ? 'Tarikh kuat kuasa direkod' : 'Tarikh kuat kuasa cadangan' }} {{ date(props.case.effective_on) }} · {{ props.case.validation ? 'Rekod pekerjaan telah dipaut' : props.case.employment ? 'Rekod pekerjaan ditemui, menunggu semakan HR' : 'Menunggu rekod pekerjaan' }}</p>
+            <p :class="muted">{{ props.case.employment ? 'Tarikh kuat kuasa direkod' : 'Tarikh kuat kuasa cadangan' }} {{ date(props.case.effective_on) }} · {{ props.case.validation ? 'Rekod pekerjaan telah dilink' : props.case.employment ? 'Rekod pekerjaan ditemui, menunggu semakan HR' : 'Menunggu rekod pekerjaan' }}</p>
         </header>
 
         <ol aria-label="Langkah pelarasan" class="space-y-3">
@@ -125,12 +125,12 @@ const panels = computed(() => [
                 <template v-else-if="index === 3">
                     <p v-if="props.case.cap" :class="[muted, 'wrap-anywhere']">{{ days(props.case.cap.units) }} berkuat kuasa {{ date(props.case.effective_on) }} · {{ props.case.cap.actor }} · {{ moment(props.case.cap.at) }} · Rujukan {{ props.case.cap.reference }}</p>
                     <p v-else-if="props.case.calculation" :class="muted">Had penuh {{ days(props.case.calculation.new_rate_units) }} pada {{ date(props.case.effective_on) }}. Baki sebenar Tabung kekal.</p>
-                    <p v-if="props.case.existingCap" :class="muted">Had yang sepadan telah direkodkan. Pautkan pengesahan tersebut kepada kes ini.</p>
+                    <p v-if="props.case.existingCap" :class="muted">Had yang sepadan telah direkodkan. Link pengesahan tersebut kepada kes ini.</p>
                     <div v-else-if="actions.cap?.enabled" class="grid max-w-3xl gap-3 sm:grid-cols-2">
                         <label :class="field"><span>Nombor dokumen (pilihan)</span><input v-model="capDocument" :disabled="form.processing" :class="input" maxlength="40" /></label>
                         <label :class="field"><span>Catatan pengesahan had</span><input v-model="capNotes" :disabled="form.processing" :class="input" maxlength="100" /></label>
                     </div>
-                    <PromotionAction :action="actions.cap" :label="props.case.existingCap ? 'Pautkan pengesahan had' : 'Sahkan had Tabung'" :busy="form.processing" :missing="props.case.existingCap ? '' : capTooLong ? 'Ringkaskan rujukan kepada 120 bait.' : capNotes.trim() ? '' : 'Masukkan catatan pengesahan had.'" @act="submit('cap')" />
+                    <PromotionAction :action="actions.cap" :label="props.case.existingCap ? 'Link pengesahan had' : 'Sahkan had Tabung'" :busy="form.processing" :missing="props.case.existingCap ? '' : capTooLong ? 'Ringkaskan rujukan kepada 120 bait.' : capNotes.trim() ? '' : 'Masukkan catatan pengesahan had.'" @act="submit('cap')" />
                 </template>
                 <template v-else-if="index === 4">
                     <template v-if="props.case.adjustment">
@@ -143,7 +143,7 @@ const panels = computed(() => [
                             <div><dt :class="muted">AL tersedia jika diluluskan</dt><dd class="font-semibold">{{ days(props.case.adjustment.before + props.case.adjustment.units - props.case.adjustment.pending) }}</dd></div>
                         </dl>
                     </template>
-                    <PromotionAction :action="actions.prepare" label="Sediakan atau pautkan top-up AL" :busy="form.processing" @act="submit('prepare')" />
+                    <PromotionAction :action="actions.prepare" label="Sediakan atau link top-up AL" :busy="form.processing" @act="submit('prepare')" />
                 </template>
                 <template v-else-if="index === 5">
                     <p v-if="approval" :class="[muted, 'wrap-anywhere']">{{ approval.actor }} · {{ moment(approval.at) }} · {{ approval.reason }}</p>

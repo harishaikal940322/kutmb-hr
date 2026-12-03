@@ -13,7 +13,7 @@ defineOptions({
     layout: {
         breadcrumbs: [
             {
-                title: 'Papan Pemuka',
+                title: 'Dashboard',
                 href: dashboard(),
             },
             {
@@ -70,7 +70,7 @@ function updateDisplayName() {
                         <span v-else class="font-semibold">{{ profile.status === 'INACTIVE' ? 'Tidak aktif' : profile.status }}</span>
                     </span>
                     <span class="inline-flex items-center gap-1.5 rounded-md border border-sidebar-foreground/20 bg-sidebar-foreground/10 px-3 py-1.5 text-xs font-medium">
-                        <UserRound class="size-4" aria-hidden="true" /> {{ roleTotal }} peranan
+                        <UserRound class="size-4" aria-hidden="true" /> {{ roleTotal }} role
                     </span>
                 </div>
             </div>
@@ -119,28 +119,28 @@ function updateDisplayName() {
                     <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground"><ShieldCheck class="size-5" aria-hidden="true" /></div>
                     <div class="min-w-0 flex-1">
                         <h2 id="my-access-heading" class="font-semibold">Akses Saya</h2>
-                        <p class="mt-0.5 text-xs leading-5 text-muted-foreground">Peranan yang ditugaskan kepada akaun anda.</p>
+                        <p class="mt-0.5 text-xs leading-5 text-muted-foreground">Role yang ditetapkan untuk akaun anda.</p>
                     </div>
                     <span class="rounded-md bg-secondary px-2 py-1 text-xs font-semibold tabular-nums text-secondary-foreground">{{ roleTotal }}</span>
                 </header>
-                <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Jadual peranan ditugaskan">
+                <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Senarai role">
                     <table class="w-full min-w-[14rem] text-left text-sm">
                         <thead class="bg-table-header text-xs text-table-header-foreground">
-                            <tr><th scope="col" class="w-12 px-3 py-2 font-semibold">Bil.</th><th scope="col" class="px-3 py-2 font-semibold">Peranan ditugaskan</th></tr>
+                            <tr><th scope="col" class="w-12 px-3 py-2 font-semibold">Bil.</th><th scope="col" class="px-3 py-2 font-semibold">Role yang ditetapkan</th></tr>
                         </thead>
                         <tbody>
                             <tr v-for="(roleName, index) in visibleRoles" :key="(rolePage - 1) * rolePageSize + index" class="border-t border-border">
                                 <td class="px-3 py-2 text-xs tabular-nums text-muted-foreground">{{ (rolePage - 1) * rolePageSize + index + 1 }}</td>
                                 <td class="px-3 py-2 font-medium break-words">{{ roleName }}</td>
                             </tr>
-                            <tr v-if="!roleTotal"><td colspan="2" class="px-3 py-6 text-center text-sm text-muted-foreground">Tiada peranan ditugaskan.</td></tr>
+                            <tr v-if="!roleTotal"><td colspan="2" class="px-3 py-6 text-center text-sm text-muted-foreground">Tiada role ditetapkan.</td></tr>
                         </tbody>
                     </table>
                 </div>
-                <CompactTablePagination :total="roleTotal" :page="rolePage" :page-size="rolePageSize" label="Halaman peranan saya" @change="setRolePage" />
+                <CompactTablePagination :total="roleTotal" :page="rolePage" :page-size="rolePageSize" label="Halaman role saya" @change="setRolePage" />
                 <div class="flex items-start gap-2 border-t border-border bg-muted/35 px-4 py-3 text-xs leading-5 text-muted-foreground">
                     <LockKeyhole class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                    <p>Senarai ini untuk rujukan sahaja. Peranan dan kebenaran akses tidak boleh diubah melalui profil anda.</p>
+                    <p>Senarai ini untuk rujukan sahaja. Role dan permission tidak boleh diubah melalui profil anda.</p>
                 </div>
             </section>
         </div>

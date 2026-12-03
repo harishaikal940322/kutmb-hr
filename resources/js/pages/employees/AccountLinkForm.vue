@@ -28,7 +28,7 @@ function submit() {
 <template>
     <form class="grid gap-4 sm:grid-cols-2" @submit.prevent="submit">
         <p v-if="linkedUserId" class="rounded-lg bg-muted/50 px-3 py-2.5 text-sm leading-5 text-muted-foreground sm:col-span-2">
-            Akaun dipaut: <strong class="font-semibold text-foreground">{{ accounts.find((account) => account.id === linkedUserId)?.username ?? 'Tidak tersedia' }}</strong>. Nyahpaut sebelum memilih akaun lain.
+            Akaun linked: <strong class="font-semibold text-foreground">{{ accounts.find((account) => account.id === linkedUserId)?.username ?? 'Tidak tersedia' }}</strong>. Unlink akaun ini sebelum memilih akaun lain.
         </p>
         <label v-else class="grid gap-1.5 text-sm font-medium">
             Akaun aktif
@@ -45,7 +45,7 @@ function submit() {
         </label>
         <div class="flex items-end sm:col-span-2">
             <button type="submit" :disabled="form.processing" :class="buttonClass">
-                {{ form.processing ? 'Menyimpan…' : linkedUserId ? 'Nyahpaut akaun' : 'Paut akaun' }}
+                {{ form.processing ? 'Menyimpan…' : linkedUserId ? 'Unlink akaun' : 'Link akaun' }}
             </button>
         </div>
     </form>

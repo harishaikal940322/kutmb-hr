@@ -30,7 +30,7 @@ async function load() {
         const data: OverlapResult = await response.json();
         if (!current.signal.aborted) result.value = data;
     } catch {
-        if (!current.signal.aborted) error.value = 'Maklumat tidak dapat dimuatkan. Muat semula atau rujuk HR jika permohonan bukan lagi dalam skop anda.';
+        if (!current.signal.aborted) error.value = 'Maklumat tidak dapat dimuatkan. Refresh atau rujuk HR jika permohonan bukan lagi dalam skop anda.';
     } finally {
         if (!current.signal.aborted) loading.value = false;
     }
@@ -48,7 +48,7 @@ onUnmounted(() => controller?.abort());
                 <p class="text-xs text-muted-foreground">Bilangan staf lain mengikut tarikh dan sesi yang dipohon.</p>
             </div>
             <button type="button" :disabled="loading" class="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50" @click="load">
-                {{ loading ? 'Memuatkan…' : 'Muat semula' }}
+                {{ loading ? 'Memuatkan…' : 'Refresh' }}
             </button>
         </div>
         <p v-if="loading" role="status" class="text-sm text-muted-foreground">Menyemak pertindihan cuti…</p>

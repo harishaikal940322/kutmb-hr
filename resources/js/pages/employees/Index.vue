@@ -141,8 +141,8 @@ function formatDate(value: string) {
                                 <span :class="['inline-flex rounded-full px-2.5 py-1 text-xs font-semibold', serviceStatus(employee).class]">{{ serviceStatus(employee).label }}</span>
                             </td>
                             <td v-if="canLink" class="px-4 py-2.5 align-middle">
-                                <span v-if="employee.user_id" class="text-xs font-medium text-emerald-700 dark:text-emerald-300">Dipaut</span>
-                                <span v-else class="text-xs text-muted-foreground">Belum dipaut</span>
+                                <span v-if="employee.user_id" class="text-xs font-medium text-emerald-700 dark:text-emerald-300">Linked</span>
+                                <span v-else class="text-xs text-muted-foreground">Belum link</span>
                             </td>
                             <td class="px-4 py-2.5 text-right align-middle">
                                 <Link :href="'/employees/' + employee.id" class="inline-flex min-h-8 items-center justify-center rounded-md border border-input px-3 text-xs font-semibold hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">Urus</Link>

@@ -10,8 +10,8 @@ import { store } from '@/routes/login';
 
 defineOptions({
     layout: {
-        title: 'Log in to your account',
-        description: 'Enter your username and password below to log in',
+        title: 'Login ke akaun anda',
+        description: 'Masukkan username dan password untuk login.',
     },
 });
 
@@ -23,7 +23,7 @@ defineProps<{
 </script>
 
 <template>
-    <Head title="Log in" />
+    <Head title="Login" />
 
     <div
         v-if="status"
@@ -41,7 +41,7 @@ defineProps<{
         role="alert"
     >
         <h2 id="recovery-codes-heading" class="font-semibold">
-            Save your one-time recovery codes
+            Simpan recovery code anda (sekali guna)
         </h2>
         <p class="text-sm leading-5 text-muted-foreground">
             Store these codes somewhere secure. Each code works once if you
@@ -101,9 +101,9 @@ defineProps<{
                 data-test="login-button"
             >
                 <Spinner v-if="processing" />
-                Log in
+                Login
             </Button>
         </div>
     </Form>
-    <a v-if="keycloakEnabled" href="/auth/keycloak" class="mt-4 block rounded-md border px-4 py-2 text-center text-sm font-medium">Log masuk dengan SSO</a>
+    <a v-if="keycloakEnabled" href="/auth/keycloak" class="mt-4 block rounded-md border px-4 py-2 text-center text-sm font-medium">Login dengan SSO</a>
 </template>

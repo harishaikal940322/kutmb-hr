@@ -16,7 +16,7 @@ defineOptions({
     layout: {
         breadcrumbs: [
             {
-                title: 'Papan Pemuka',
+                title: 'Dashboard',
                 href: dashboard(),
             },
         ],
@@ -83,7 +83,7 @@ const moduleCards = computed<DashboardModule[]>(() => {
     if (administrationEntry) {
         cards.push({
             title: 'Pentadbiran Sistem',
-            description: 'Urus akaun pengguna, peranan dan kawalan akses sistem.',
+            description: 'Urus akaun pengguna, role dan kawalan akses sistem.',
             href: administrationEntry.href,
             icon: Settings2,
         });
@@ -94,7 +94,7 @@ const moduleCards = computed<DashboardModule[]>(() => {
 </script>
 
 <template>
-    <Head title="Papan Pemuka" />
+    <Head title="Dashboard" />
 
     <section
         class="mx-auto w-full max-w-6xl space-y-7 px-4 py-6 sm:px-6 sm:py-8 lg:px-8"

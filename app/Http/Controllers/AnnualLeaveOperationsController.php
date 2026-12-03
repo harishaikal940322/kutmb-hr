@@ -377,7 +377,7 @@ class AnnualLeaveOperationsController extends Controller
                 }
                 $employee = DB::table('employees')->where('id', $data['employee'])->lockForUpdate()->first();
                 if ($employee === null || $employee->user_id === null || (int) $employee->user_id === (int) $request->user()->id) {
-                    throw new DomainException('Pilih pekerja lain yang mempunyai pautan akaun.');
+                    throw new DomainException('Pilih pekerja lain yang telah link akaun pengguna.');
                 }
                 $slots = [];
                 $last = \Carbon\CarbonImmutable::parse($data['end'], 'Asia/Kuala_Lumpur');
