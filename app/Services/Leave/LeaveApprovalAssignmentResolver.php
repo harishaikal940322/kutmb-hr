@@ -119,6 +119,37 @@ class LeaveApprovalAssignmentResolver
         return $this->routeResolver->resolve($applicantOffice, $requesterUserId, $unitId, $requestedHalfDayUnits, $routeAssignments);
     }
 
+    /**
+     * A confirmed change of applicant office can invalidate the saved AL route.
+     * Keep the saved route and decisions available for HR review.
+     */
+    public function pendingRoleChangeReason(int $requesterId, int $revisionId, bool $lock = false): ?string
+    {
+        if ($lock && ! DB::table('office_assignment_guard')->where('id', 1)->lockForUpdate()->first()) {
+            throw new RuntimeException('The office assignment guard is unavailable.');
+        }
+
+        $today = now('Asia/Kuala_Lumpur')->toDateString();
+        $offices = DB::table('approval_assignments')->where('user_id', $requesterId)
+            ->whereIn('office_code', ['PU', 'PB'])->where('effective_from', '<=', $today)
+            ->where(fn ($query) => $query->whereNull('effective_to')->orWhere('effective_to', '>=', $today));
+        if ($lock) {
+            $offices->lockForUpdate();
+        }
+        $current = $offices->pluck('office_code');
+        $currentRole = $current->contains('PB') ? 'PB' : ($current->contains('PU') ? 'PU' : 'STAFF');
+        $firstStage = DB::table('leave_approval_steps')->where('revision_id', $revisionId)
+            ->where('step_order', 1)->value('stage_code');
+        $submittedRole = match ($firstStage) {
+            'UNIT_MANAGER_SUPPORT' => 'STAFF',
+            'GENERAL_MANAGER_FINAL', 'GENERAL_MANAGER_SUPPORT' => 'PU',
+            'SECRETARY_FINAL' => 'PB',
+            default => null,
+        };
+
+        return $currentRole === $submittedRole ? null : 'Peranan jawatan pemohon telah berubah. HR perlu menyemak laluan kelulusan permohonan ini.';
+    }
+
     private function lockGuards(): void
     {
         foreach (['leave_calendar_confirmation_guard', 'leave_working_schedule_guard', 'office_assignment_guard'] as $table) {

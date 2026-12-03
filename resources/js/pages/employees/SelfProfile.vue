@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head } from '@inertiajs/vue3';
 import { Briefcase, Building2, LockKeyhole } from '@lucide/vue';
+import PromotionSummary, { type PromotionDetails } from '@/components/leave/PromotionSummary.vue';
 import ProfileWorkspace from '@/components/ProfileWorkspace.vue';
 import { getInitials } from '@/composables/useInitials';
 import { dashboard } from '@/routes';
@@ -22,6 +23,7 @@ defineProps<{
         confirmation_date: string | null;
         service_end: string | null;
     };
+    promotion: PromotionDetails | null;
     assignment: {
         unit: string;
         category: string;
@@ -77,6 +79,10 @@ defineProps<{
                 </div>
             </section>
         </div>
+        <section v-if="promotion" aria-labelledby="promotion-heading" class="space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
+            <h2 id="promotion-heading" class="font-semibold">Pelarasan kelayakan kenaikan pangkat</h2>
+            <PromotionSummary :details="promotion" />
+        </section>
         <p class="text-xs text-muted-foreground">Paparan pembangunan tempatan.</p>
     </ProfileWorkspace>
 </template>

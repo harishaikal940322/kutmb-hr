@@ -491,3 +491,29 @@ Existing HR reports expose actual posted AL deficits separately from projected s
 Use the latest written `Keputusan HR / catatan` answer field for CT-DEC-033, consistent with the 25 November correction directive, rather than the historical option or superseded pending label. The answer specifies actual calendar-day weighting across the confirmed old and new category rates, denominator 365/366, nearest 0.5-day annual result, a separate positive AL top-up after HR confirms the promotion/date, unchanged approved leave, re-evaluation of pending availability without changing requested days, and a higher full-year Tabung cap effective on the promotion date with no Tabung balance change.
 
 Implementation is deliberately bounded to one current-year category transition, full-year employee service, one credited full-year original entitlement, one confirmed effective rule per category/date, matching original full-rate Tabung cap, separately HR-confirmed new full-rate cap effective on promotion date, and a positive top-up. Exact half-unit ties and unsupported histories, exit cases, non-increases or mismatched source data fail closed. The profile action prepares an idempotent positive AL row through existing independent adjustment maker/checker service; approval retains existing locked balance/hold revalidation and posts separately. Existing role separation is retained: HR confirms the cap, HR Executive prepares and HR Manager can decide. No new table, permission or direct ledger shortcut. The rate page explains that its confirmed rules supply both old/new category inputs. Local PHP lint, pure calculator unit checks and asset build passed; no DB mutation. Chromium checked both pages as HR Manager; HR Executive’s promotion panel and database-backed transaction replay review remain pending. This is development source delivery, not formal HR/IT or production approval.
+
+### CT-R02 requirement coverage review (3 December 2026)
+
+Reviewed all 15 numbered items in the latest HR answer from the referenced ChatGPT conversation and the tracked DOCX for the bounded §8AK scenario.
+
+| HR item | Coverage and evidence |
+|---|---|
+| 1 | Effective employee category history and the matching HR-confirmed cap establish the promotion date. The maker supplies the HR evidence reference. Effective approval offices supply available role labels. The employee assignment model has no separate job title field. |
+| 2 | Calendar-day weighting, 365/366 and nearest 0.5 day. Unit checks cover the HR example, leap year and exact tie rejection. New-hire and termination rules are separate. |
+| 3 | Independent HR approval posted one 2.5-day AL credit on the original 20-day award. Existing approved usage was retained. |
+| 4 | Verified a 20-day cap through 30 June and the full 25-day cap from 1 July. Tabung balance remained 15 days. |
+| 5 | The cap snapshot compares the actual balance against the confirmed cap. The promotion and cap confirmation leave the Tabung ledger untouched. A historical forfeiture fixture was not replayed. |
+| 6 | AL available after active holds rose from 17 to 19.5 days. Pending request retained its 2 days, sessions, status, support and reservation. Posting rechecks the active annual hold total under lock. Existing source allocations stay in place. Active hierarchy realignment remains open. |
+| 7 | Approved request, days, workflow decisions and committed reservation were identical after the separate top-up. |
+| 8 | Shared HR and self profile displays have all nine labels, plus AL available after active holds. HR sees proposals and posted results. The linked staff member sees the posted result. The view flags missing exact job titles where there is no recorded approval office. |
+| 9 | Same current-year calculator and example as item 2. |
+| 10 | The independent decision follows the HR promotion evidence and matching effective dated cap. One separate AL posting was verified. |
+| 11 | Same full-rate effective dated cap verification as item 4. |
+| 12 | Pending and approved snapshots were preserved. A stale pending decision after a confirmed Staff-to-PU change was rejected. Active hierarchy realignment remains open. |
+| 13 | Original award, cap history, adjustment, ledger operation and linked audit events preserve the change. |
+| 14 | The effective PU/PB office is compared to the first immutable stage. The old action is disabled with a reason and rejected on the server. The SRS determines the new office sequence. A supported transition that preserves completed decisions and holds still needs design for requests that have already progressed. |
+| 15 | MySQL verified maker and independent checker identities, promotion effective date in linked adjustment evidence, 38 → 43 posted half-day units, and decision/audit timestamps. Prepare was replayed before and after approval and the decision was retried. One ledger entry was written. |
+
+Read-only preflight verified local MySQL `kutmb_hr_dev` with all migrations applied. The synthetic replay used one outer transaction and verified the employee was absent after rollback. Chromium rendered actual controller responses captured in that transaction with compiled assets on loopback. Verified Executive at 1280px and 390px, Manager at 1280px, linked staff at 390px, and the old approver's disabled decision. The replay verified posting and the browser verified presentation and controls. PHP syntax, affected Vue lint, asset build, calculator tests (4 tests, 11 assertions) and diff whitespace passed. Repository type checking reports three nullable keys in unchanged `Operations.vue`.
+
+CT-R02 remains open for active hierarchy transition and exact job titles outside recorded approval offices. The supported case remains a single current-year category transition, full-year service and a positive top-up. Exact midpoint ties and unsupported histories stay gated. CT-R03 has not started.

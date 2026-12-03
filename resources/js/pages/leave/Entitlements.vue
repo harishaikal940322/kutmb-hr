@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PromotionSummary, { type PromotionDetails } from '@/components/leave/PromotionSummary.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { ChevronDown, Search } from '@lucide/vue';
 import AnnualLeaveNavigation, { type AnnualAccess } from './AnnualLeaveNavigation.vue';
@@ -28,7 +29,7 @@ type Employee = {
         probation_half_day_units: number | null; band: string | null; message: string;
         policy_version_id: number | null; rule_id: number | null; policy_label: string | null;
     };
-    promotion_adjustment: { available: boolean; reason: string | null; year: number; effective_on: string | null; old_rate_units: number | null; new_rate_units: number | null; prorated_units: number | null; adjustment_units: number | null; adjustment_status: 'PENDING' | 'APPROVED' | 'REJECTED' | null; existing_adjustment_id: number | null };
+    promotion_adjustment: { available: boolean; reason: string | null; year: number; effective_on: string | null; old_rate_units: number | null; new_rate_units: number | null; prorated_units: number | null; adjustment_units: number | null; adjustment_status: 'PENDING' | 'APPROVED' | 'REJECTED' | null; existing_adjustment_id: number | null; summary: PromotionDetails | null };
 };
 type PaginationLink = { url: string | null; label: string; active: boolean };
 const props = defineProps<{
@@ -323,26 +324,21 @@ function date(value: string | null) {
                                                     <button type="submit" :disabled="tabungRate.processing" class="min-h-10 rounded-lg border border-border px-3 text-sm font-semibold disabled:opacity-50">Sahkan had Tabung</button>
                                                 </form>
                                             </section>
-                                            <section v-if="expanded === row.id && canPreparePromotionAdjustment" class="mt-4 space-y-3 rounded-lg border border-border bg-card p-4">
+                                            <section v-if="expanded === row.id && (canPreparePromotionAdjustment || row.promotion_adjustment.summary)" class="mt-4 space-y-3 rounded-lg border border-border bg-card p-4">
                                                 <div>
                                                     <h2 class="font-semibold">Pelarasan kelayakan kenaikan pangkat</h2>
                                                     <p class="mt-1 text-xs text-muted-foreground">CT-DEC-033: prorata hari kalendar mengikut kadar sebelum dan selepas tarikh kuat kuasa. HR mengesahkan had penuh Tabung secara berasingan; pegawai HR penyedia merekod top-up AL untuk semakan dan kelulusan bebas.</p>
                                                 </div>
-                                                <dl v-if="row.promotion_adjustment.available" class="grid gap-3 sm:grid-cols-4">
-                                                    <div><dt class="text-xs text-muted-foreground">Tarikh promosi HR</dt><dd class="mt-1 font-medium">{{ date(row.promotion_adjustment.effective_on) }}</dd></div>
-                                                    <div><dt class="text-xs text-muted-foreground">Kadar asal → baharu</dt><dd class="mt-1 font-medium">{{ days(row.promotion_adjustment.old_rate_units) }} → {{ days(row.promotion_adjustment.new_rate_units) }}</dd></div>
-                                                    <div><dt class="text-xs text-muted-foreground">Kelayakan tahun {{ row.promotion_adjustment.year }}</dt><dd class="mt-1 font-medium">{{ days(row.promotion_adjustment.prorated_units) }}</dd></div>
-                                                    <div><dt class="text-xs text-muted-foreground">Cadangan top-up AL</dt><dd class="mt-1 font-semibold text-primary">{{ days(row.promotion_adjustment.adjustment_units) }}</dd></div>
-                                                </dl>
+                                                <PromotionSummary v-if="row.promotion_adjustment.summary" :details="row.promotion_adjustment.summary" />
                                                 <p v-if="row.promotion_adjustment.adjustment_status" class="text-sm text-muted-foreground">Status top-up promosi: {{ row.promotion_adjustment.adjustment_status === 'PENDING' ? 'Menunggu pengesahan HR bebas' : row.promotion_adjustment.adjustment_status === 'APPROVED' ? 'Diluluskan' : 'Ditolak · semakan HR diperlukan' }}</p>
                                                 <p v-if="!row.promotion_adjustment.available" class="text-sm text-muted-foreground">{{ row.promotion_adjustment.reason }}</p>
-                                                <form class="space-y-2" @submit.prevent="preparePromotion(row)">
+                                                <form v-if="canPreparePromotionAdjustment" class="space-y-2" @submit.prevent="preparePromotion(row)">
                                                     <label class="block space-y-1 text-sm">Rujukan pengesahan kenaikan pangkat HR
                                                         <input v-model="promotion.reference" type="text" maxlength="120" required class="block h-10 w-full rounded-lg border border-input bg-background px-3" />
                                                     </label>
                                                     <p v-for="error in promotion.errors" :key="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
                                                     <button type="submit" :disabled="promotion.processing || !row.promotion_adjustment.available || !promotion.reference.trim()" class="min-h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{{ promotion.processing ? 'Menyediakan…' : 'Sediakan top-up promosi' }}</button>
-                                                    <p v-if="!row.promotion_adjustment.available" class="text-xs text-muted-foreground">Tindakan disabled: {{ row.promotion_adjustment.reason }}</p>
+                                                    <p v-if="row.promotion_adjustment.available && !promotion.reference.trim()" class="text-xs text-muted-foreground">Masukkan rujukan pengesahan HR untuk menyediakan pelarasan.</p>
                                                 </form>
                                                 <p v-if="promotionMessage" role="status" class="text-sm">{{ promotionMessage }}</p>
                                             </section>

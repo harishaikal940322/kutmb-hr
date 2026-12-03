@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\Leave\BalanceProjection;
 use App\Services\Leave\LeaveRequestWorkflowService;
 use App\Services\Leave\LedgerPostedTotals;
+use App\Services\Leave\LeaveApprovalAssignmentResolver;
 use App\Services\Leave\TeamAvailabilityCalendar;
 use DomainException;
 use Illuminate\Database\Query\Builder;
@@ -138,7 +139,7 @@ class AnnualLeaveWorkflowController extends Controller
         /** @var Paginator<int, \stdClass> $inbox */
         $inbox = $this->assigned(clone $requests, $userId)
             ->when(! $canDecide, fn (Builder $query) => $query->whereRaw('1 = 0'))
-            ->addSelect('step.is_final')->simplePaginate(20, pageName: 'approval_page');
+            ->addSelect('step.is_final', 'leave.requester_user_id', 'revision.id as approval_revision_id')->simplePaginate(20, pageName: 'approval_page');
 
         $generalManager = $canDecide && $this->isCurrentGeneralManager($userId);
         /** @var Paginator<int, \stdClass>|null $cancellations */
@@ -169,13 +170,16 @@ class AnnualLeaveWorkflowController extends Controller
                 ? DB::table('leave_request_partial_cancellations')->whereIn('request_id', $ids)
                     ->orderBy('cycle')->pluck('status', 'request_id')
                 : collect();
-            $page->through(static function ($row) use ($actions, $cancellationActions, $partialStates, $page, $history, $today): array {
+            $page->through(static function ($row) use ($actions, $cancellationActions, $partialStates, $page, $history, $inbox, $today): array {
                 $ownFutureAnnual = $page === $history && $row->leave_type === 'AL' && $row->starts_on > $today;
                 $partialStatus = $partialStates->get($row->id);
                  $requestActions = $actions->get($row->id, collect());
                 $returnedForCorrection = $requestActions->contains(fn ($action): bool => (int) $action->action_revision === (int) $row->current_revision
                     && $action->action_code === 'RETURN_FOR_CORRECTION');
                 $capabilities = [
+                    'decision_disabled_reason' => $page === $inbox && $row->leave_type === 'AL'
+                        ? app(LeaveApprovalAssignmentResolver::class)->pendingRoleChangeReason((int) $row->requester_user_id, (int) $row->approval_revision_id)
+                        : null,
                     'partial_status' => $partialStatus,
                     'can_return_for_correction' => $page !== $history && $row->leave_type === 'AL'
                         && $row->starts_on !== null && $row->starts_on > $today && $row->current_step_order !== null,
@@ -188,7 +192,7 @@ class AnnualLeaveWorkflowController extends Controller
                     'can_request_cancellation' => $ownFutureAnnual && $row->status === 'APPROVED',
                 ];
                 $result = (array) $row;
-                unset($result['current_step_order'], $result['tabung_units'], $result['current_revision']);
+                unset($result['current_step_order'], $result['tabung_units'], $result['current_revision'], $result['requester_user_id'], $result['approval_revision_id']);
 
                 return [...$result, ...$capabilities, 'actions' => $requestActions->concat($cancellationActions->get($row->id, collect()))->sortBy('created_at')->values()];
             });

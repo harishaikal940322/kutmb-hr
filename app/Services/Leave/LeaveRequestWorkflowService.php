@@ -530,6 +530,14 @@ class LeaveRequestWorkflowService
             if ($revision === null) {
                 throw new RuntimeException('The current leave request revision is missing.');
             }
+            if ($request->leave_type === 'AL') {
+                $disabledReason = $this->assignments->pendingRoleChangeReason(
+                    (int) $request->requester_user_id, (int) $revision->id, lock: true,
+                );
+                if ($disabledReason !== null) {
+                    throw new DomainException($disabledReason);
+                }
+            }
             $steps = DB::table('leave_approval_steps')->where('revision_id', $revision->id)->orderBy('step_order')->get();
             $route = $this->routeFromRows($steps);
             $unitSupportStep = $steps->firstWhere('stage_code', 'UNIT_MANAGER_SUPPORT');

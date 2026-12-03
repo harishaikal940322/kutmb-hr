@@ -14,14 +14,16 @@ class PromotionEntitlementAdjustmentService
         private readonly PromotionProrataCalculator $calculator,
         private readonly TabungCapacity $capacity,
         private readonly LeaveAdjustmentService $adjustments,
+        private readonly LedgerPostedTotals $totals,
     ) {}
 
-    /** @return array{available:bool,reason:?string,year:int,effective_on:?string,old_rate_units:?int,new_rate_units:?int,prorated_units:?int,adjustment_units:?int} */
     public function preview(int $actorId, int $employeeId): array
     {
         try {
-            $details = $this->inspect($actorId, $employeeId);
+            $details = $this->inspect($employeeId);
             $status = $details['adjustment_status'];
+            $details['is_own_account'] = $details['user_id'] === $actorId;
+            unset($details['user_id']);
             $reason = match ($status) {
                 'PENDING' => 'Pelarasan promosi sedang menunggu pengesahan HR bebas.',
                 'APPROVED' => 'Pelarasan promosi telah diluluskan dan dimasukkan dalam jumlah kelayakan.',
@@ -29,11 +31,24 @@ class PromotionEntitlementAdjustmentService
                 default => null,
             };
 
-            return $details + ['available' => $status === null, 'reason' => $reason];
+            return $details + ['available' => $status === null && ! $details['is_own_account'],
+                'reason' => $details['is_own_account'] ? 'Pelarasan akaun sendiri tidak dibenarkan.' : $reason];
         } catch (DomainException $exception) {
             return ['available' => false, 'reason' => $exception->getMessage(), 'year' => (int) now('Asia/Kuala_Lumpur')->format('Y'),
                 'effective_on' => null, 'old_rate_units' => null, 'new_rate_units' => null, 'prorated_units' => null,
-                'adjustment_units' => null, 'adjustment_status' => null, 'existing_adjustment_id' => null];
+                'adjustment_units' => null, 'adjustment_status' => null, 'existing_adjustment_id' => null, 'summary' => null];
+        }
+    }
+
+    /** The self profile caller must supply the employee linked to the signed-in account. */
+    public function ownPostedSummary(int $employeeId): ?array
+    {
+        try {
+            $details = $this->inspect($employeeId);
+
+            return $details['adjustment_status'] === 'APPROVED' ? $details['summary'] : null;
+        } catch (DomainException) {
+            return null;
         }
     }
 
@@ -56,7 +71,8 @@ class PromotionEntitlementAdjustmentService
             if ($employee === null || (int) $employee->user_id === $actorId) {
                 throw new DomainException('Pelarasan akaun sendiri tidak dibenarkan.');
             }
-            $details = $this->inspectLocked($actorId, $employee);
+            $details = $this->inspectLocked($employee);
+            unset($details['user_id']);
             if ($details['existing_adjustment_id'] !== null) {
                 $existing = DB::table('leave_balance_adjustments')->where('id', $details['existing_adjustment_id'])->first();
                 if ($existing === null || $existing->evidence_reference !== $evidenceReference || $existing->status === 'REJECTED') {
@@ -81,26 +97,24 @@ class PromotionEntitlementAdjustmentService
         }, 3);
     }
 
-    private function inspect(int $actorId, int $employeeId): array
+    private function inspect(int $employeeId): array
     {
         $employee = DB::table('employees')->where('id', $employeeId)->first();
         if ($employee === null) {
             throw new DomainException('Rekod pekerja tidak ditemui.');
         }
 
-        return $this->inspectLocked($actorId, $employee, false);
+        return $this->inspectLocked($employee, false, true);
     }
 
-    private function inspectLocked(int $actorId, object $employee, bool $lock = true): array
+    private function inspectLocked(object $employee, bool $lock = true, bool $withSummary = false): array
     {
-        if ((int) $employee->user_id === $actorId) {
-            throw new DomainException('Pelarasan akaun sendiri tidak dibenarkan.');
-        }
+        $this->assertLocal();
         $today = now('Asia/Kuala_Lumpur')->toDateString();
         $year = (int) substr($today, 0, 4);
         $yearStart = sprintf('%04d-01-01', $year);
         $yearEnd = sprintf('%04d-12-31', $year);
-        if ($employee->service_start > $yearStart || ($employee->service_end !== null && $employee->service_end < $today)) {
+        if ($employee->service_start > $yearStart || ($employee->service_end !== null && $employee->service_end < $yearEnd)) {
             throw new DomainException('Promosi prorata ini memerlukan perkhidmatan sepanjang tahun dan rekod pekerja yang masih aktif.');
         }
 
@@ -112,11 +126,11 @@ class PromotionEntitlementAdjustmentService
         if ($lock) {
             $assignmentQuery->lockForUpdate();
         }
-        $assignments = $assignmentQuery->get(['assignment.effective_from', 'assignment.effective_to', 'category.code as category_code']);
+        $assignments = $assignmentQuery->get(['assignment.effective_from', 'assignment.effective_to', 'category.code as category_code', 'category.name as category_name']);
         if ($assignments->count() !== 2 || $assignments[0]->effective_from > $yearStart
             || $assignments[0]->effective_to !== date('Y-m-d', strtotime($assignments[1]->effective_from.' -1 day'))
             || $assignments[1]->effective_from <= $yearStart || $assignments[1]->effective_from > $today
-            || $assignments[1]->effective_to !== null) {
+            || $assignments[1]->effective_to !== null || $assignments[0]->category_code === $assignments[1]->category_code) {
             throw new DomainException('Diperlukan satu pertukaran kategori promosi yang berkuat kuasa dalam tahun semasa; sejarah kompleks perlu semakan HR.');
         }
         $promotionDate = $assignments[1]->effective_from;
@@ -175,10 +189,47 @@ class PromotionEntitlementAdjustmentService
             throw new DomainException('Rekod pelarasan promosi sedia ada tidak sepadan; semakan HR diperlukan.');
         }
 
-        return ['year' => $year, 'effective_on' => $promotionDate, 'old_rate_units' => (int) $old['annual_half_day_units'],
+        $summary = null;
+        if ($withSummary) {
+            [$posted, $pending] = DB::transaction(fn (): array => [
+                $this->totals->forAccounts((int) $annual->id, (int) $tabung->id),
+                $this->totals->pendingAnnualUnits((int) $annual->id),
+            ]);
+            $summary = [
+                'old_position' => $this->positionAt((int) $employee->user_id, $assignments[0]->effective_to),
+                'new_position' => $this->positionAt((int) $employee->user_id, $promotionDate),
+                'old_category' => $assignments[0]->category_name,
+                'new_category' => $assignments[1]->category_name,
+                'effective_on' => $promotionDate,
+                'old_entitlement_units' => (int) $confirmation->confirmed_half_day_units,
+                'prorated_units' => $prorated,
+                'adjustment_units' => $adjustment,
+                'annual_balance_units' => $posted['annual_half_day_units'],
+                'annual_available_units' => $posted['annual_half_day_units'] - $pending,
+                'tabung_balance_units' => $posted['tabung_half_day_units'],
+                'new_cap_units' => (int) $promotionCap->annual_rate_units,
+            ];
+        }
+
+        return ['user_id' => (int) $employee->user_id, 'summary' => $summary, 'year' => $year, 'effective_on' => $promotionDate, 'old_rate_units' => (int) $old['annual_half_day_units'],
             'new_rate_units' => (int) $new['annual_half_day_units'], 'prorated_units' => $prorated,
             'adjustment_units' => $adjustment, 'annual_account_id' => (int) $annual->id,
             'adjustment_status' => $existingAdjustment?->status, 'existing_adjustment_id' => $existingAdjustment === null ? null : (int) $existingAdjustment->id];
+    }
+
+    private function positionAt(int $userId, string $date): ?string
+    {
+        $offices = DB::table('approval_assignments')->where('user_id', $userId)
+            ->where('effective_from', '<=', $date)
+            ->where(fn ($query) => $query->whereNull('effective_to')->orWhere('effective_to', '>=', $date))
+            ->pluck('office_code')->unique()->values();
+
+        return match ($offices->count() === 1 ? $offices[0] : null) {
+            'PU' => 'Pengurus Unit',
+            'PB' => 'Pengurus Besar',
+            'SECRETARY_ALK' => 'Setiausaha ALK',
+            default => null,
+        };
     }
 
     private function uuid(string $value): string

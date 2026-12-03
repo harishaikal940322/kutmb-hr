@@ -13,6 +13,7 @@ type Entry = {
     starts_on: string;
     ends_on: string;
     session_mode: 'FULL' | 'AM' | 'PM' | 'UNSUPPORTED';
+    decision_disabled_reason?: string | null;
     is_final?: boolean;
     can_withdraw?: boolean;
     can_resubmit?: boolean;
@@ -28,7 +29,7 @@ export type RequestPage = {
     next_page_url: string | null;
     prev_page_url: string | null;
 };
-defineProps<{
+const props = defineProps<{
     page: RequestPage;
     approvals: boolean;
     cancellations?: boolean;
@@ -76,6 +77,7 @@ function submit(
     id: number,
     action: 'decision' | 'withdraw' | 'partial' | 'cancellation' | 'cancellation/decision',
 ) {
+    if (action === 'decision' && props.page.data.find((entry) => entry.id === id)?.decision_disabled_reason) return;
     form.key ||= crypto.randomUUID();
     message.value = '';
     form.post(`/leave/annual/requests/${id}/${action}`, {
@@ -174,7 +176,10 @@ function resubmit(id: number) {
                         )
                     "
                 >
-                    <fieldset :disabled="form.processing" class="space-y-3">
+                    <p v-if="row.decision_disabled_reason" class="text-sm text-muted-foreground" role="status">
+                        {{ row.decision_disabled_reason }}
+                    </p>
+                    <fieldset :disabled="form.processing || !!row.decision_disabled_reason" class="space-y-3">
                         <label class="block space-y-1">
                             <span>Keputusan</span>
                             <select

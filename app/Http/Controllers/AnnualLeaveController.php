@@ -163,7 +163,7 @@ class AnnualLeaveController extends Controller
                 'promotion_adjustment' => $year === $currentYear ? $promotions->preview((int) $user->id, (int) $employee->id) : [
                     'available' => false, 'reason' => 'Pelarasan promosi hanya disediakan untuk tahun semasa.', 'year' => $currentYear,
                     'effective_on' => null, 'old_rate_units' => null, 'new_rate_units' => null, 'prorated_units' => null,
-                    'adjustment_units' => null, 'adjustment_status' => null, 'existing_adjustment_id' => null,
+                    'adjustment_units' => null, 'adjustment_status' => null, 'existing_adjustment_id' => null, 'summary' => null,
                 ],
             ];
         });
