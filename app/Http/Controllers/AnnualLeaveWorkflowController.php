@@ -168,17 +168,32 @@ class AnnualLeaveWorkflowController extends Controller
             $cancellationActions = $page !== $inbox ? DB::table('leave_request_cancellation_actions')->whereIn('request_id', $ids)
                 ->select('request_id', 'created_at')->selectRaw("CONCAT('CANCELLATION_', action_code) AS action_code")
                 ->orderBy('id')->get()->groupBy('request_id') : collect();
+            $correctionDeadlines = $page === $history ? DB::table('leave_correction_deadlines as deadline')
+                ->join('leave_request_revisions as revision', 'revision.id', '=', 'deadline.revision_id')
+                ->join('leave_workflow_actions as action', 'action.id', '=', 'deadline.return_action_id')
+                ->whereIn('revision.request_id', $ids)->get(['revision.request_id', 'revision.revision',
+                    'deadline.returned_at', 'deadline.working_days', 'deadline.proposed_due_at', 'deadline.proposed_reminder_on',
+                    'deadline.review_reason', 'deadline.resubmitted_at', 'action.reason as correction_reason'])
+                ->groupBy('request_id') : collect();
             $partialStates = $page === $history
                 ? DB::table('leave_request_partial_cancellations')->whereIn('request_id', $ids)
                     ->orderBy('cycle')->pluck('status', 'request_id')
                 : collect();
-            $page->through(static function ($row) use ($actions, $cancellationActions, $partialStates, $page, $history, $inbox, $today): array {
+            $page->through(static function ($row) use ($actions, $cancellationActions, $partialStates, $correctionDeadlines, $page, $history, $inbox, $today): array {
                 $ownFutureAnnual = $page === $history && $row->leave_type === 'AL' && $row->starts_on > $today;
                 $partialStatus = $partialStates->get($row->id);
                  $requestActions = $actions->get($row->id, collect());
                 $returnedForCorrection = $requestActions->contains(fn ($action): bool => (int) $action->action_revision === (int) $row->current_revision
                     && $action->action_code === 'RETURN_FOR_CORRECTION');
+                $deadline = $correctionDeadlines->get($row->id, collect())->first(fn ($deadline): bool => (int) $deadline->revision === (int) $row->current_revision);
                 $capabilities = [
+                    'correction_deadline' => $page === $history && $row->status === 'DRAFT' && $returnedForCorrection
+                        ? ($deadline === null ? ['review_reason' => 'Rekod lama sebelum konfigurasi tempoh pembetulan; semakan HR diperlukan.'] : [
+                            'returned_at' => $deadline->returned_at, 'working_days' => $deadline->working_days,
+                            'proposed_due_at' => $deadline->proposed_due_at, 'proposed_reminder_on' => $deadline->proposed_reminder_on,
+                            'correction_reason' => $deadline->correction_reason, 'review_reason' => $deadline->review_reason,
+                            'may_have_started' => $row->starts_on === null || $row->starts_on <= $today,
+                        ]) : null,
                     'decision_disabled_reason' => $page === $inbox && $row->leave_type === 'AL'
                         ? app(LeaveApprovalAssignmentResolver::class)->pendingRoleChangeReason((int) $row->requester_user_id, (int) $row->approval_revision_id)
                         : null,
