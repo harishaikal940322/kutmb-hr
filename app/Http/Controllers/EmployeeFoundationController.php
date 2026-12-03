@@ -58,6 +58,7 @@ class EmployeeFoundationController extends Controller
             'today' => $today,
             'canLink' => $canLink,
             'canCreate' => $request->user()->can('hr.employees.manage'),
+            'canManageChanges' => $request->user()->can('hr.assignments.manage'),
         ]);
     }
 
