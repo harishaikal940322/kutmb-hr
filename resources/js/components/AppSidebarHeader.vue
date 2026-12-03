@@ -3,9 +3,10 @@ import Breadcrumbs from '@/components/Breadcrumbs.vue';
 import NavUser from '@/components/NavUser.vue';
 import { Link, usePage } from '@inertiajs/vue3';
 import { Bell } from '@lucide/vue';
-const page = usePage<{ correctionNoticeCount?: number | null }>();
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import type { BreadcrumbItem } from '@/types';
+
+const page = usePage<{ correctionNoticeCount?: number | null }>();
 
 withDefaults(
     defineProps<{
