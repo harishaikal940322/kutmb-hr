@@ -63,7 +63,7 @@ AND OLD.attendance_review_required = 0 AND EXISTS (
     WHERE r.request_id = OLD.id AND r.revision = OLD.current_revision
     AND d.enforced = 1 AND d.resubmitted_at IS NULL AND d.closed_at > d.proposed_due_at
     AND d.close_reason = 'CORRECTION_DEADLINE_EXPIRED'
-    AND NOT EXISTS (SELECT 1 FROM leave_reservations active WHERE active.active_request_key = OLD.request_key)
+    AND NOT EXISTS (SELECT 1 FROM leave_reservations hold_row WHERE hold_row.active_request_key = OLD.request_key)
     AND EXISTS (SELECT 1 FROM leave_request_days day_row WHERE day_row.revision_id = r.id)
     AND (NOT EXISTS (SELECT 1 FROM leave_request_days day_row WHERE day_row.revision_id = r.id AND day_row.leave_date <= DATE(d.closed_at))
         OR (d.finding = 'NOT_USED' AND d.reviewed_by IS NOT NULL AND d.recovered_by IS NOT NULL
