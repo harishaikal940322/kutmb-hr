@@ -171,7 +171,7 @@ return [
                 'hr.organization.manage', 'hr.accounts.link', 'hr.offices.manage',
                 'leave.entitlement.view', 'leave.entitlement.confirm', 'leave.entitlement.credit',
                 'leave.calendar.manage', 'leave.policy.manage', 'leave.partial-cancellation.review',
-                'leave.reports.view', 'leave.year-end.preview', 'leave.year-end.post', 'leave.request.record-on-behalf', 'leave.adjustment.decide', 'leave.attendance.review', 'leave.settlement.confirm',
+                'leave.reports.view', 'leave.year-end.preview', 'leave.year-end.post', 'leave.request.record-on-behalf', 'leave.adjustment.prepare', 'leave.adjustment.decide', 'leave.attendance.review', 'leave.settlement.confirm',
             ],
         ],
         'it-admin' => [
@@ -201,7 +201,7 @@ return [
                     'hr.organization.manage', 'hr.accounts.link', 'hr.offices.manage',
                     'leave.entitlement.view', 'leave.entitlement.confirm', 'leave.entitlement.credit',
                     'leave.calendar.manage', 'leave.policy.manage', 'leave.partial-cancellation.review',
-                'leave.reports.view', 'leave.year-end.preview', 'leave.year-end.post', 'leave.request.record-on-behalf', 'leave.adjustment.decide', 'leave.attendance.review', 'leave.settlement.confirm',
+                'leave.reports.view', 'leave.year-end.preview', 'leave.year-end.post', 'leave.request.record-on-behalf', 'leave.adjustment.prepare', 'leave.adjustment.decide', 'leave.attendance.review', 'leave.settlement.confirm',
                 ],
             ],
             'unit-manager-v1' => [
