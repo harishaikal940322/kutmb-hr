@@ -16,6 +16,7 @@ type Employee = {
     unit: string | null;
     category: string | null;
     confirmed_half_day_units: number | null;
+    promotion_adjustment_units: number;
     entitlement_status: 'NO_ACCOUNT' | 'UNCONFIRMED' | 'CONFIRMED' | 'CREDITED';
     confirmed_at: string | null;
     new_hire: boolean; eligibility_effective_on: string | null; prorata_annual_units: number | null; credit_disabled_reason: string | null;
@@ -27,6 +28,7 @@ type Employee = {
         probation_half_day_units: number | null; band: string | null; message: string;
         policy_version_id: number | null; rule_id: number | null; policy_label: string | null;
     };
+    promotion_adjustment: { available: boolean; reason: string | null; year: number; effective_on: string | null; old_rate_units: number | null; new_rate_units: number | null; prorated_units: number | null; adjustment_units: number | null; adjustment_status: 'PENDING' | 'APPROVED' | 'REJECTED' | null; existing_adjustment_id: number | null };
 };
 type PaginationLink = { url: string | null; label: string; active: boolean };
 const props = defineProps<{
@@ -38,6 +40,7 @@ const props = defineProps<{
     canConfirmEntitlement: boolean;
     canCreditEntitlement: boolean;
     canManageEmployees: boolean;
+    canPreparePromotionAdjustment: boolean;
 }>();
 defineOptions({
     layout: { breadcrumbs: [{ title: 'Cuti Tahunan', href: '/leave/annual' }] },
@@ -50,6 +53,8 @@ const confirmed = ref('');
 const credit = useForm({ year: props.filters.year });
 const tabungRate = useForm({ year: props.filters.year, units: 0, effective_from: '', reference: '', key: '' });
 const tabungRateDays = ref('');
+const promotion = useForm({ reference: '' });
+const promotionMessage = ref('');
 function resetTabungRate() {
     tabungRate.reset();
     tabungRate.clearErrors();
@@ -148,6 +153,9 @@ function expand(row: Employee) {
     confirmation.reset();
     confirmation.clearErrors();
     credit.clearErrors();
+    promotion.reset();
+    promotion.clearErrors();
+    promotionMessage.value = '';
     confirmed.value = '';
     resetPreview();
     resetTabungRate();
@@ -160,6 +168,17 @@ function postCredit(row: Employee) {
         preserveScroll: true,
         onSuccess: () => {
             confirmed.value = 'Kelayakan dikreditkan.';
+        },
+    });
+}
+
+function preparePromotion(row: Employee) {
+    if (!row.promotion_adjustment.available || !promotion.reference.trim() || promotion.processing) return;
+    promotion.post(`/leave/annual/entitlements/${row.id}/promotion-adjustment`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            promotionMessage.value = 'Cadangan direkod. HR lain perlu menyemak dan meluluskan top-up dalam Pelarasan Baki.';
+            promotion.reset();
         },
     });
 }
@@ -252,7 +271,7 @@ function date(value: string | null) {
                                     <tr>
                                         <td class="px-3 py-4"><strong class="block font-semibold">{{ row.display_name }}</strong><span class="text-xs text-muted-foreground">{{ row.employee_no }}</span></td>
                                         <td class="px-3 py-4"><span v-if="row.assignment_status === 'CURRENT'">{{ row.unit }}<span class="block text-xs text-muted-foreground">{{ row.category }}</span></span><span v-else class="text-muted-foreground">{{ row.assignment_status === 'REVIEW' ? 'Perlu semakan penempatan' : 'Tiada penempatan semasa' }}</span></td>
-                                        <td class="px-3 py-4 font-medium">{{ days(row.confirmed_half_day_units) }}</td>
+                                        <td class="px-3 py-4 font-medium">{{ days(row.confirmed_half_day_units === null ? null : row.confirmed_half_day_units + row.promotion_adjustment_units) }}<span v-if="row.promotion_adjustment_units > 0" class="mt-1 block text-xs text-muted-foreground">Termasuk top-up promosi diluluskan</span></td>
                                         <td class="px-3 py-4"><span class="inline-block rounded-full px-2.5 py-1 text-xs font-medium" :class="row.entitlement_status === 'CREDITED' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-foreground'">{{ statusLabels[row.entitlement_status] }}</span><span class="mt-1 block text-xs text-muted-foreground">{{ employmentLabels[row.employment_status] }}</span></td>
                                         <td class="px-3 py-4"><button type="button" :aria-expanded="expanded === row.id" :aria-controls="'employee-detail-' + row.id" class="inline-flex min-h-10 items-center gap-1 rounded-md px-2 text-sm font-medium text-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" :disabled="confirmation.processing || credit.processing" @click="expand(row)">Profil <ChevronDown class="size-4" :class="expanded === row.id ? 'rotate-180' : ''" aria-hidden="true" /></button></td>
                                     </tr>
@@ -303,6 +322,29 @@ function date(value: string | null) {
                                                     <p v-for="error in tabungRate.errors" :key="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
                                                     <button type="submit" :disabled="tabungRate.processing" class="min-h-10 rounded-lg border border-border px-3 text-sm font-semibold disabled:opacity-50">Sahkan had Tabung</button>
                                                 </form>
+                                            </section>
+                                            <section v-if="expanded === row.id && canPreparePromotionAdjustment" class="mt-4 space-y-3 rounded-lg border border-border bg-card p-4">
+                                                <div>
+                                                    <h2 class="font-semibold">Pelarasan kelayakan kenaikan pangkat</h2>
+                                                    <p class="mt-1 text-xs text-muted-foreground">CT-DEC-033: prorata hari kalendar mengikut kadar sebelum dan selepas tarikh kuat kuasa. HR mengesahkan had penuh Tabung secara berasingan; pegawai HR penyedia merekod top-up AL untuk semakan dan kelulusan bebas.</p>
+                                                </div>
+                                                <dl v-if="row.promotion_adjustment.available" class="grid gap-3 sm:grid-cols-4">
+                                                    <div><dt class="text-xs text-muted-foreground">Tarikh promosi HR</dt><dd class="mt-1 font-medium">{{ date(row.promotion_adjustment.effective_on) }}</dd></div>
+                                                    <div><dt class="text-xs text-muted-foreground">Kadar asal → baharu</dt><dd class="mt-1 font-medium">{{ days(row.promotion_adjustment.old_rate_units) }} → {{ days(row.promotion_adjustment.new_rate_units) }}</dd></div>
+                                                    <div><dt class="text-xs text-muted-foreground">Kelayakan tahun {{ row.promotion_adjustment.year }}</dt><dd class="mt-1 font-medium">{{ days(row.promotion_adjustment.prorated_units) }}</dd></div>
+                                                    <div><dt class="text-xs text-muted-foreground">Cadangan top-up AL</dt><dd class="mt-1 font-semibold text-primary">{{ days(row.promotion_adjustment.adjustment_units) }}</dd></div>
+                                                </dl>
+                                                <p v-if="row.promotion_adjustment.adjustment_status" class="text-sm text-muted-foreground">Status top-up promosi: {{ row.promotion_adjustment.adjustment_status === 'PENDING' ? 'Menunggu pengesahan HR bebas' : row.promotion_adjustment.adjustment_status === 'APPROVED' ? 'Diluluskan' : 'Ditolak · semakan HR diperlukan' }}</p>
+                                                <p v-if="!row.promotion_adjustment.available" class="text-sm text-muted-foreground">{{ row.promotion_adjustment.reason }}</p>
+                                                <form class="space-y-2" @submit.prevent="preparePromotion(row)">
+                                                    <label class="block space-y-1 text-sm">Rujukan pengesahan kenaikan pangkat HR
+                                                        <input v-model="promotion.reference" type="text" maxlength="120" required class="block h-10 w-full rounded-lg border border-input bg-background px-3" />
+                                                    </label>
+                                                    <p v-for="error in promotion.errors" :key="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
+                                                    <button type="submit" :disabled="promotion.processing || !row.promotion_adjustment.available || !promotion.reference.trim()" class="min-h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{{ promotion.processing ? 'Menyediakan…' : 'Sediakan top-up promosi' }}</button>
+                                                    <p v-if="!row.promotion_adjustment.available" class="text-xs text-muted-foreground">Tindakan disabled: {{ row.promotion_adjustment.reason }}</p>
+                                                </form>
+                                                <p v-if="promotionMessage" role="status" class="text-sm">{{ promotionMessage }}</p>
                                             </section>
                                             <p v-if="expanded === row.id && confirmed" role="status" class="mt-4 text-sm">{{ confirmed }}</p>
                                             <form v-if="expanded === row.id && canConfirmEntitlement"

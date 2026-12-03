@@ -8,6 +8,7 @@ use App\Services\Leave\AnnualEntitlementRateResolver;
 use App\Services\Leave\BalanceProjection;
 use App\Services\Leave\LedgerPostedTotals;
 use App\Services\Leave\NewHireEntitlementEligibility;
+use App\Services\Leave\PromotionEntitlementAdjustmentService;
 use App\Services\Leave\TabungCapacity;
 use DomainException;
 use Illuminate\Http\JsonResponse;
@@ -20,7 +21,7 @@ use Inertia\Response;
 
 class AnnualLeaveController extends Controller
 {
-    public function __invoke(Request $request, AnnualLeaveWorkflowController $workflow, LedgerPostedTotals $totals, BalanceProjection $projection): Response
+    public function __invoke(Request $request, AnnualLeaveWorkflowController $workflow, LedgerPostedTotals $totals, BalanceProjection $projection, PromotionEntitlementAdjustmentService $promotions): Response
     {
         $user = $request->user();
         $access = AnnualLeaveWorkflowController::capabilities($user);
@@ -96,9 +97,14 @@ class AnnualLeaveController extends Controller
             ->selectSub(DB::table('leave_ledger_entries')->whereColumn('tabung_account_id', 'tabung.id')
                 ->selectRaw('COALESCE(SUM(signed_half_day_units), 0)'), 'posted_units')
             ->get()->keyBy('employee_id');
+        $promotionAdjustments = $year === $currentYear
+            ? DB::table('leave_balance_adjustments')->whereIn('employee_id', $ids)->where('leave_year', $year)
+                ->where('bucket', 'AL')->where('reason', 'like', 'CT-DEC-033 promosi%')->where('status', 'APPROVED')
+                ->get(['employee_id', 'signed_units'])->groupBy('employee_id')
+            : collect();
         $capacity = app(TabungCapacity::class);
 
-        $employees->through(function ($employee) use ($assignments, $accounts, $today, $rateDate, $rateAssignments, $rateResolver, $tabungBalances, $capacity, $user): array {
+        $employees->through(function ($employee) use ($assignments, $accounts, $today, $rateDate, $rateAssignments, $rateResolver, $tabungBalances, $promotionAdjustments, $capacity, $user, $promotions, $year, $currentYear): array {
             $inService = $employee->service_start <= $today
                 && ($employee->service_end === null || $employee->service_end >= $today);
             $current = $assignments->get($employee->id, collect());
@@ -106,6 +112,7 @@ class AnnualLeaveController extends Controller
             $account = $accounts->get($employee->id);
             $units = $account?->confirmed_half_day_units;
             $rateAssignment = $rateAssignments->get($employee->id, collect());
+            $promotionUnits = (int) $promotionAdjustments->get($employee->id, collect())->sum('signed_units');
             $rate = $rateResolver->resolve($employee->service_start, $employee->confirmation_date, $employee->service_end,
                 $rateAssignment->count() === 1 ? $rateAssignment->first()->category_code : null, $rateDate);
 
@@ -142,6 +149,7 @@ class AnnualLeaveController extends Controller
                 'unit' => $assignment?->unit,
                 'category' => $assignment?->category,
                 'confirmed_half_day_units' => $units === null ? null : (int) $units,
+                'promotion_adjustment_units' => $promotionUnits,
                 'entitlement_status' => $account === null ? 'NO_ACCOUNT' : ($units === null ? 'UNCONFIRMED' : ($account->credited ? 'CREDITED' : 'CONFIRMED')),
                 'confirmed_at' => $units === null ? null : $account->confirmed_at,
                 'new_hire' => $newHire,
@@ -152,6 +160,11 @@ class AnnualLeaveController extends Controller
                 'tabung_cap_effective_from' => $capRate?->effective_from,
                 'tabung_capacity' => $capacity->snapshot($capRate === null ? null : (int) $capRate->annual_rate_units,
                     $tabungBalances->has($employee->id) ? (int) $tabungBalances->get($employee->id)->posted_units : null),
+                'promotion_adjustment' => $year === $currentYear ? $promotions->preview((int) $user->id, (int) $employee->id) : [
+                    'available' => false, 'reason' => 'Pelarasan promosi hanya disediakan untuk tahun semasa.', 'year' => $currentYear,
+                    'effective_on' => null, 'old_rate_units' => null, 'new_rate_units' => null, 'prorated_units' => null,
+                    'adjustment_units' => null, 'adjustment_status' => null, 'existing_adjustment_id' => null,
+                ],
             ];
         });
 
@@ -164,7 +177,20 @@ class AnnualLeaveController extends Controller
             'canCreditEntitlement' => $user->can('leave.entitlement.credit'),
             'canConfirmEntitlement' => $year >= $currentYear && $user->can('leave.entitlement.confirm'),
             'canManageEmployees' => $user->can('hr.employees.view'),
+            'canPreparePromotionAdjustment' => $user->can('leave.adjustment.prepare'),
         ]);
+    }
+
+    public function preparePromotionAdjustment(Request $request, int $employee, PromotionEntitlementAdjustmentService $promotions): RedirectResponse
+    {
+        $data = $request->validate(['reference' => ['required', 'string', 'max:120']]);
+        try {
+            $result = $promotions->prepare((int) $request->user()->id, $employee, $data['reference']);
+        } catch (DomainException $exception) {
+            throw ValidationException::withMessages(['promotion' => $exception->getMessage()]);
+        }
+
+        return back()->with('success', 'Cadangan top-up promosi direkod untuk pengesahan HR bebas (rujukan pelarasan '.$result['adjustment_id'].').');
     }
 
     public function previewNewHireProrata(Request $request, int $employee, AnnualEntitlementCalculator $calculator): JsonResponse

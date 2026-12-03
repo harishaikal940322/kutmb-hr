@@ -1,9 +1,8 @@
 <?php
 
+use App\Http\Controllers\AnnualLeaveAdjustmentController;
 use App\Http\Controllers\AnnualLeaveController;
 use App\Http\Controllers\AnnualLeaveOperationsController;
-use App\Http\Controllers\AnnualLeaveAdjustmentController;
-use App\Http\Controllers\LeaveSettlementController;
 use App\Http\Controllers\AnnualLeaveWorkflowController;
 use App\Http\Controllers\ApprovalOfficeController;
 use App\Http\Controllers\EmployeeAccountLinkController;
@@ -17,12 +16,13 @@ use App\Http\Controllers\KeycloakController;
 use App\Http\Controllers\LeaveCalendarDraftController;
 use App\Http\Controllers\LeavePolicyDraftController;
 use App\Http\Controllers\LeaveSessionSimulationController;
+use App\Http\Controllers\LeaveSettlementController;
 use App\Http\Controllers\LocalSystemAdminBootstrapController;
 use App\Http\Controllers\MfaController;
 use App\Http\Controllers\OrganizationReferenceController;
 use App\Http\Controllers\ProfileController;
-use App\Http\Controllers\UserDirectoryController;
 use App\Http\Controllers\UserAdministrationController;
+use App\Http\Controllers\UserDirectoryController;
 use App\Http\Middleware\EnsureLocalHrDevelopment;
 use Illuminate\Support\Facades\Route;
 
@@ -128,6 +128,10 @@ Route::get('/leave/annual/entitlements/{employee}/prorata', [AnnualLeaveControll
 Route::post('/leave/annual/entitlements/{employee}/credit', [AnnualLeaveController::class, 'credit'])
     ->middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:leave.entitlement.view', 'permission:leave.entitlement.credit'])
     ->whereNumber('employee')->name('leave.annual.entitlements.credit');
+
+Route::post('/leave/annual/entitlements/{employee}/promotion-adjustment', [AnnualLeaveController::class, 'preparePromotionAdjustment'])
+    ->middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:leave.entitlement.view', 'permission:leave.adjustment.prepare'])
+    ->whereNumber('employee')->name('leave.annual.entitlements.promotion-adjustment');
 
 Route::get('/leave/annual/team', [AnnualLeaveWorkflowController::class, 'team'])
     ->middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:leave.calendar.team.view'])
