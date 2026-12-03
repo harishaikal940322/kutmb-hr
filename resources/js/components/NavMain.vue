@@ -38,10 +38,6 @@ function isNavigationItemActive(href: NavItem['href']) {
     const targetPath = normalizePath(hrefValue);
     const currentPath = normalizePath(currentUrl.value);
 
-    if (targetPath === '/employees' && (currentPath === '/employees/promotions' || currentPath.startsWith('/employees/promotions/'))) {
-        return false;
-    }
-
     return targetPath === '/'
         ? currentPath === '/'
         : currentPath === targetPath || currentPath.startsWith(targetPath + '/');
@@ -59,7 +55,7 @@ const isAdminActive = computed(() =>
             <SidebarMenuItem v-for="item in items" :key="item.title">
                 <SidebarMenuButton
                     as-child
-                    :is-active="isNavigationItemActive(item.href)"
+                    :is-active="item.isActive ?? isNavigationItemActive(item.href)"
                     :tooltip="item.title"
                 >
                     <Link :href="item.href">
@@ -76,7 +72,7 @@ const isAdminActive = computed(() =>
             <SidebarMenuItem v-for="item in moduleItems" :key="item.title">
                 <SidebarMenuButton
                     as-child
-                    :is-active="isNavigationItemActive(item.href)"
+                    :is-active="item.isActive ?? isNavigationItemActive(item.href)"
                     :tooltip="item.title"
                 >
                     <Link :href="item.href">
