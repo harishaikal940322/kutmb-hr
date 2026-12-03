@@ -17,6 +17,7 @@ use App\Http\Controllers\IdentityRoleController;
 use App\Http\Controllers\KeycloakController;
 use App\Http\Controllers\LeaveCalendarDraftController;
 use App\Http\Controllers\LeavePolicyDraftController;
+use App\Http\Controllers\CorrectionDeadlinePolicyController;
 use App\Http\Controllers\LeaveSessionSimulationController;
 use App\Http\Controllers\LeaveSettlementController;
 use App\Http\Controllers\LocalSystemAdminBootstrapController;
@@ -213,6 +214,7 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:lea
 Route::middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:leave.policy.manage'])
     ->prefix('leave/policy-drafts')->name('leave.policy.drafts.')->group(function (): void {
         Route::get('/', [LeavePolicyDraftController::class, 'index'])->name('index');
+        Route::post('/correction-deadline', [CorrectionDeadlinePolicyController::class, 'store'])->middleware('permission:leave.entitlement.confirm')->name('correction-deadline.store');
         Route::post('/', [LeavePolicyDraftController::class, 'store'])->name('store');
         Route::patch('/{versionId}/cancellation', [LeavePolicyDraftController::class, 'setVersionCancellation'])->whereNumber('versionId')->name('cancellation');
         Route::post('/{versionId}/simulate-schedule', [LeavePolicyDraftController::class, 'confirmScheduleSimulation'])->whereNumber('versionId')->name('simulate-schedule');
