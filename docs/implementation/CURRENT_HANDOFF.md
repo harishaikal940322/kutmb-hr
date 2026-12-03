@@ -1,3 +1,7 @@
+# 3 December 2026 — Pengurusan Staf navigation consolidation
+
+Owner requested a single main module, Pengurusan Staf, with an internal responsive sidebar like Cuti Tahunan. A shared navigation catalog groups existing employee directory, service/promotion cases (renamed Urusan Perkhidmatan), office assignments, and unit/category references. Main module visibility and entry follow existing server-provided menu keys, selecting the first authorized child; nested paths use longest-match selection for exactly one active child. AppSidebarLayout wraps the four existing route families in StaffWorkspace with desktop sticky navigation and a mobile collapsible navigation. Existing routes, page actions, data, permissions and server-side authorization unchanged; no schema or grants. Source committed remotely; runtime build and Chromium desktop/mobile light/dark review not run in this chat. No database changes.
+
 # 3 December 2026 — Pengurusan Perubahan: employment promotion entry
 
 - Owner approved a process-first entry in the Pekerja module. New `/employees/promotions` workspace has compact paginated cases, employee selection, a guided draft and confirmation/status steps, and links from the employee directory/profile. Access requires existing `hr.employees.view` and `hr.assignments.manage`; no new role or permission. HR Executive and HR Manager may record an already-authorized HR employment decision; this is not a new business approval authority. Own-record changes are denied.
