@@ -3,6 +3,7 @@ import { useForm } from '@inertiajs/vue3';
 const props = defineProps<{ versionId: number }>();
 const form = useForm({ acknowledge_complete: false });
 function submit() {
+    if (form.processing || !form.acknowledge_complete) return;
     form.post(
         `/leave/calendar-drafts/${props.versionId}/simulate-confirmation`,
         {
@@ -41,5 +42,6 @@ function submit() {
         >
             Sahkan untuk simulasi
         </button>
+        <p v-if="form.processing || !form.acknowledge_complete" class="text-xs text-muted-foreground">{{ form.processing ? 'Pengesahan sedang diproses.' : 'Tandakan pengesahan semakan kelengkapan data dahulu.' }}</p>
     </form>
 </template>
