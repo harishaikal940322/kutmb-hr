@@ -24,7 +24,7 @@ function status(row: Row) {
     <Head title="Kenaikan Pangkat" />
     <main class="mx-auto w-full max-w-7xl space-y-4 p-4 sm:p-6">
         <header class="flex flex-wrap items-start justify-between gap-3">
-            <div><Link href="/employees" class="text-sm font-medium text-primary hover:underline">Kembali ke direktori pekerja</Link><h1 class="mt-1 text-2xl font-semibold tracking-tight">Pengurusan Perubahan · Kenaikan Pangkat</h1><p class="mt-1 text-sm text-muted-foreground">Rekod keputusan pekerjaan yang disahkan HR dan jejaki impaknya terhadap kelayakan cuti.</p></div>
+            <div><Link href="/employees" class="text-sm font-medium text-primary hover:underline">Kembali ke direktori pekerja</Link><h1 class="mt-1 text-2xl font-semibold tracking-tight">Urusan Perkhidmatan · Kenaikan Pangkat</h1><p class="mt-1 text-sm text-muted-foreground">Rekod keputusan pekerjaan yang disahkan HR dan jejaki impaknya terhadap kelayakan cuti.</p></div>
             <Link href="/employees/promotions/create" :class="primary">+ Cipta kes kenaikan pangkat</Link>
         </header>
         <form class="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-3" @submit.prevent="load()">
