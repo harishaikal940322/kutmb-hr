@@ -54,6 +54,11 @@ const menuCatalog: Record<string, NavItem> = {
         href: '/employees',
         icon: UsersRound,
     },
+    'employees.promotions.index': {
+        title: 'Pengurusan Perubahan',
+        href: '/employees/promotions',
+        icon: UsersRound,
+    },
     'organization.references.index': {
         title: 'Unit dan Kategori',
         href: '/organization/references',
