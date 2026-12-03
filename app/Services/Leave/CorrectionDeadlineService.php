@@ -14,9 +14,11 @@ class CorrectionDeadlineService
     public function record(int $revisionId, int $actionId, CarbonImmutable $returned): void
     {
         $returned = $returned->setTimezone('Asia/Kuala_Lumpur');
-        $policy = DB::table('leave_correction_policies')
-            ->where('effective_from', '<=', $returned->toDateString())
-            ->orderByDesc('effective_from')->first();
+        $eligible = DB::table('leave_correction_policies')->where('effective_from', '<=', $returned->toDateString());
+        // Unconfirmed proposals cannot displace an already activated policy.
+        $policy = (clone $eligible)->whereNotNull('activated_by')->where('activated_at', '<=', $returned->format('Y-m-d H:i:s'))
+            ->orderByDesc('effective_from')->first()
+            ?? $eligible->orderByDesc('effective_from')->first();
         $days = (int) ($policy->working_days ?? 5);
         $cutoff = $policy->cutoff_time ?? '17:00:00';
         $reminder = (int) ($policy->reminder_days_before ?? 1);
