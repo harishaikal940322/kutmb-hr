@@ -173,6 +173,12 @@ class LeaveRequestWorkflowService
                 throw new DomainException('The current revision has no released correction return to resubmit.');
             }
 
+            $deadline = DB::table('leave_correction_deadlines')->where('revision_id', $previousRevision->id)->lockForUpdate()->first();
+            if ($deadline !== null && $deadline->enforced && ($deadline->closed_at !== null
+                || ($deadline->proposed_due_at !== null && now('Asia/Kuala_Lumpur')->format('Y-m-d H:i:s') > $deadline->proposed_due_at))) {
+                throw new DomainException('Tempoh pembetulan telah tamat. Semak status atau hubungi HR.');
+            }
+
             $annual = DB::table('leave_annual_accounts')->where('id', $annualId)->where('employee_id', $employee->id)
                 ->where('leave_year', (int) substr($start, 0, 4))->exists();
             $tabung = DB::table('leave_tabung_accounts')->where('id', $tabungId)->where('employee_id', $employee->id)->exists();
