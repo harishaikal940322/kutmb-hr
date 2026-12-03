@@ -3,7 +3,7 @@ import PromotionSummary, { type PromotionDetails } from '@/components/leave/Prom
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { ChevronDown, Search } from '@lucide/vue';
 import AnnualLeaveNavigation, { type AnnualAccess } from './AnnualLeaveNavigation.vue';
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 type Employee = {
     id: number;
@@ -52,8 +52,40 @@ const expanded = ref<number | null>(null);
 const confirmation = useForm({ year: props.filters.year, units: '', annual_units: null as number | null, eligibility_effective_on: '', reference: '', key: '' });
 const confirmed = ref('');
 const credit = useForm({ year: props.filters.year });
-const tabungRate = useForm({ year: props.filters.year, units: 0, effective_from: '', reference: '', key: '' });
+const tabungRate = useForm({ year: props.filters.year, units: 0, effective_from: '', confirmation_type: '', document_reference: '', confirmation_notes: '', key: '' });
 const tabungRateDays = ref('');
+const tabungConfirmationTypes = [
+    { value: 'annual', label: 'Penetapan kelayakan tahunan', recordLabel: 'Penetapan tahunan', example: 'Kadar tahunan disahkan mengikut dasar cuti.' },
+    { value: 'promotion', label: 'Kenaikan pangkat', recordLabel: 'Kenaikan pangkat', example: 'Kenaikan pangkat: kadar 20 hari kepada 25 hari.' },
+    { value: 'service', label: 'Perubahan tempoh perkhidmatan', recordLabel: 'Tempoh perkhidmatan', example: 'Kadar baharu berdasarkan tempoh perkhidmatan.' },
+    { value: 'correction', label: 'Pembetulan rekod kelayakan', recordLabel: 'Pembetulan rekod', example: 'Pembetulan kadar berdasarkan rekod HR.' },
+    { value: 'other', label: 'Lain-lain', recordLabel: 'Lain-lain', example: 'Nyatakan sebab pengesahan kadar penuh.' },
+];
+const tabungType = computed(() => tabungConfirmationTypes.find((item) => item.value === tabungRate.confirmation_type));
+const tabungReferenceBytes = computed(() => {
+    const document = tabungRate.document_reference.trim();
+    const notes = tabungRate.confirmation_notes.trim();
+    return new TextEncoder().encode((tabungType.value?.recordLabel ?? '') + (document ? ' | Ruj: ' + document : '') + ' | Catatan: ' + notes).length;
+});
+function tabungRateDisabledReason(row: Employee): string | null {
+    const units = Number(tabungRateDays.value) * 2;
+    if (tabungRate.processing) return 'Pengesahan sedang diproses.';
+    if (props.filters.year < props.currentYear || props.filters.year > props.currentYear + 1) return 'Hanya tahun semasa dan tahun hadapan boleh disahkan.';
+    if (!['CONFIRMED', 'CREDITED'].includes(row.entitlement_status)) return 'Sahkan kelayakan AL dahulu.';
+    if (!Number.isInteger(units) || units < 1 || units > 100000) return 'Masukkan kadar penuh dalam gandaan 0.5 hari.';
+    if (row.tabung_capacity.cap_units !== null && units < row.tabung_capacity.cap_units) return 'Penurunan had memerlukan proses berasingan.';
+    const minimum = props.filters.year + '-01-01';
+    const maximum = props.filters.year > props.currentYear ? minimum : props.asOf;
+    if (!tabungRate.effective_from || tabungRate.effective_from < minimum || tabungRate.effective_from > maximum) return 'Pilih tarikh kuat kuasa yang sah.';
+    if (row.tabung_cap_effective_from && tabungRate.effective_from <= row.tabung_cap_effective_from) return 'Tarikh kuat kuasa mesti selepas rekod terakhir.';
+    if (!tabungType.value) return 'Pilih jenis pengesahan.';
+    if (!tabungRate.confirmation_notes.trim()) return 'Masukkan catatan pengesahan.';
+    if (tabungReferenceBytes.value > 120) return 'Ringkaskan rujukan dan catatan kepada maksimum 120 bait keseluruhan.';
+    return null;
+}
+watch([tabungRateDays, () => tabungRate.effective_from, () => tabungRate.confirmation_type, () => tabungRate.document_reference, () => tabungRate.confirmation_notes], () => {
+    tabungRate.key = '';
+});
 const promotion = useForm({ reference: '' });
 const promotionMessage = ref('');
 function resetTabungRate() {
@@ -63,6 +95,7 @@ function resetTabungRate() {
     tabungRate.effective_from = props.filters.year > props.currentYear ? props.filters.year + '-01-01' : props.asOf;
 }
 function saveTabungRate(row: Employee) {
+    if (tabungRateDisabledReason(row)) return;
     tabungRate.year = props.filters.year;
     tabungRate.units = Number(tabungRateDays.value) * 2;
     tabungRate.key ||= crypto.randomUUID();
@@ -121,7 +154,7 @@ function useConfiguredRate(row: Employee) {
     tabungRateDays.value = String(rate.annual_half_day_units / 2);
     const reference = 'POLICY-' + rate.policy_version_id + '/RULE-' + rate.rule_id + '/' + rate.as_of;
     confirmation.reference = reference;
-    tabungRate.reference = reference;
+    tabungRate.document_reference = reference;
     confirmation.key = '';
     tabungRate.key = '';
 }
@@ -312,16 +345,36 @@ function date(value: string | null) {
                                                 </div>
                                                 <p v-if="(row.tabung_capacity.excess_units ?? 0) > 0" class="text-sm text-destructive">Lebihan {{ days(row.tabung_capacity.excess_units) }} memerlukan semakan HR. Tiada pelupusan automatik.</p>
                                                 <p class="text-xs text-muted-foreground">Kadar cadangan dan kelayakan AL selepas prorata tidak mengubah had. Tarikh kuat kuasa kadar: {{ date(row.tabung_cap_effective_from) }}. Tiada kredit automatik ke Tabung.</p>
-                                                <form v-if="canConfirmEntitlement && ['CONFIRMED', 'CREDITED'].includes(row.entitlement_status)" class="space-y-3 border-t border-border pt-3" @submit.prevent="saveTabungRate(row)">
+                                                <form v-if="canConfirmEntitlement" class="space-y-3 border-t border-border pt-3" @submit.prevent="saveTabungRate(row)">
                                                     <h3 class="text-sm font-semibold">Sahkan kadar tahunan penuh Tabung</h3>
                                                     <div class="grid gap-3 sm:grid-cols-2">
                                                         <label class="space-y-1 text-sm">Kadar penuh (hari)<input v-model="tabungRateDays" type="number" min="0.5" max="50000" step="0.5" required class="block h-10 w-full rounded-lg border border-input bg-background px-3" /></label>
                                                         <label class="space-y-1 text-sm">Tarikh kuat kuasa<input v-model="tabungRate.effective_from" type="date" :min="filters.year + '-01-01'" :max="filters.year > currentYear ? filters.year + '-01-01' : asOf" required class="block h-10 w-full rounded-lg border border-input bg-background px-3" /></label>
                                                     </div>
-                                                    <label class="block space-y-1 text-sm">Rujukan pengesahan HR<input v-model="tabungRate.reference" required maxlength="120" class="block h-10 w-full rounded-lg border border-input bg-background px-3" /></label>
+                                                    <div class="grid gap-3 sm:grid-cols-2">
+                                                        <label class="block space-y-1 text-sm">
+                                                            <span>Jenis pengesahan <span aria-hidden="true">*</span></span>
+                                                            <select v-model="tabungRate.confirmation_type" required class="block h-10 w-full rounded-lg border border-input bg-background px-3">
+                                                                <option value="" disabled>Pilih jenis pengesahan</option>
+                                                                <option v-for="item in tabungConfirmationTypes" :key="item.value" :value="item.value">{{ item.label }}</option>
+                                                            </select>
+                                                        </label>
+                                                        <label class="block space-y-1 text-sm">
+                                                            <span>Nombor rujukan dokumen (pilihan)</span>
+                                                            <input v-model="tabungRate.document_reference" maxlength="40" :placeholder="tabungRate.confirmation_type === 'promotion' ? 'Contoh: HR/KP/2026/001' : 'Contoh: HR/AL/2026/001'" class="block h-10 w-full rounded-lg border border-input bg-background px-3" />
+                                                            <span class="block text-xs text-muted-foreground">Nombor surat, memo atau rujukan dasar, jika ada.</span>
+                                                        </label>
+                                                    </div>
+                                                    <label class="block space-y-1 text-sm">
+                                                        <span>Catatan pengesahan <span aria-hidden="true">*</span></span>
+                                                        <textarea v-model="tabungRate.confirmation_notes" required maxlength="100" rows="3" :placeholder="tabungType?.example ?? 'Nyatakan sebab pengesahan atau perubahan kadar.'" class="block w-full rounded-lg border border-input bg-background px-3 py-2" />
+                                                        <span class="block text-xs" :class="tabungReferenceBytes > 120 ? 'text-destructive' : 'text-muted-foreground'">Rekod pengesahan: {{ tabungReferenceBytes }}/120 bait termasuk jenis, rujukan dan catatan.</span>
+                                                    </label>
+                                                    <p class="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">Rekod audit: identiti pegawai HR serta tarikh dan masa pengesahan direkodkan secara automatik.</p>
                                                     <p class="text-xs text-muted-foreground">Contoh: AL prorata 22.5 hari, kadar penuh 25 hari. Rekod baharu tidak mengubah baki. Penurunan kadar belum dibenarkan.</p>
                                                     <p v-for="error in tabungRate.errors" :key="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
-                                                    <button type="submit" :disabled="tabungRate.processing" class="min-h-10 rounded-lg border border-border px-3 text-sm font-semibold disabled:opacity-50">Sahkan had Tabung</button>
+                                                    <button type="submit" :disabled="tabungRateDisabledReason(row) !== null" class="min-h-10 rounded-lg border border-border px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">{{ tabungRate.processing ? 'Mengesahkan…' : 'Sahkan had Tabung' }}</button>
+                                                    <p v-if="tabungRateDisabledReason(row)" class="text-xs text-muted-foreground">{{ tabungRateDisabledReason(row) }}</p>
                                                 </form>
                                             </section>
                                             <section v-if="expanded === row.id && (canPreparePromotionAdjustment || row.promotion_adjustment.summary)" class="mt-4 space-y-3 rounded-lg border border-border bg-card p-4">
