@@ -35,23 +35,27 @@ class ExitFinalReportController extends Controller
             [$case,$employee]=$this->scope($request,$caseId);
             $snapshot=null; $reason=null;
             try { $snapshot=$service->snapshot($employee,$case); } catch (DomainException $e) { $reason=$e->getMessage(); }
-            $confirmed=DB::table('employee_exit_report_confirmations')->where('case_id',$caseId)->first();
+            $confirmed=$this->currentConfirmation($caseId);
+            $amendable=$confirmed!==null && $snapshot!==null && ! $this->hasSettlement($employee->id);
             $confirmedRow=$confirmed===null?null:DB::table('employee_exit_final_reports')->where('id',$confirmed->report_id)->where('case_id',$caseId)->first();
             $link=$confirmedRow===null?null:DB::table('employee_exit_report_settlements')->where('report_id',$confirmedRow->id)->first();
             $canPrepareSettlement=$request->user()->can('leave.settlement.prepare') && $confirmedRow!==null && $link===null
                 && $snapshot!==null && $snapshot['annual_projected']<0 && hash_equals($confirmedRow->snapshot_hash,$service->fingerprint($snapshot));
             $reports=DB::table('employee_exit_final_reports')->where('case_id',$caseId)->orderByDesc('id')->paginate(10)
-                ->through(function ($row) use ($service,$snapshot,$confirmed,$request): array {
+                ->through(function ($row) use ($service,$snapshot,$confirmed,$request,$amendable): array {
+                    $amendment=DB::table('employee_exit_report_amendments')->where('report_id',$row->id)->first();
+                    $historicallyConfirmed=DB::table('employee_exit_report_confirmations')->where('report_id',$row->id)->exists() || DB::table('employee_exit_report_amendment_confirmations')->where('report_id',$row->id)->exists();
                     return ['id'=>$row->id,'created_at'=>$row->created_at,'attendance_reference'=>$row->attendance_reference,
                         'last_attended_on'=>$row->last_attended_on,'verified_approved_units'=>$row->verified_approved_units,
                         'snapshot'=>json_decode($row->snapshot,true,512,JSON_THROW_ON_ERROR),
-                        'confirmed'=>$confirmed!==null && (int)$confirmed->report_id===(int)$row->id,
+                        'confirmed'=>$confirmed!==null && (int)$confirmed->report_id===(int)$row->id,'superseded'=>$historicallyConfirmed && (int)$confirmed->report_id!==(int)$row->id,
+                        'amendment_reason'=>$amendment->reason??null,'previous_report_id'=>$amendment->previous_report_id??null,
                         'current'=>$snapshot!==null && hash_equals($row->snapshot_hash,$service->fingerprint($snapshot)),
-                        'can_confirm'=>$confirmed===null && $request->user()->can('leave.settlement.confirm') && (int)$row->prepared_by!==(int)$request->user()->id];
+                        'can_confirm'=>($confirmed===null ? $amendment===null : ($amendable && $amendment!==null && (int)$amendment->previous_report_id===(int)$confirmed->report_id)) && $request->user()->can('leave.settlement.confirm') && (int)$row->prepared_by!==(int)$request->user()->id];
                 });
             return ['caseId'=>$caseId,'displayName'=>$employee->display_name,'officialEnd'=>$case->official_end,'snapshot'=>$snapshot,
                 'token'=>$snapshot===null?null:$service->fingerprint($snapshot),'reason'=>$reason,'reports'=>$reports,
-                'canPrepare'=>$request->user()->can('leave.settlement.prepare') && $confirmed===null,'confirmedReportId'=>$confirmed->report_id??null,
+                'canPrepare'=>$request->user()->can('leave.settlement.prepare') && ($confirmed===null || $amendable),'confirmedReportId'=>$confirmed->report_id??null,
                 'confirmationReference'=>$confirmed->reference??null,'linkedSettlementId'=>$link->settlement_id??null,
                 'canPrepareSettlement'=>$canPrepareSettlement];
         },3);
@@ -61,7 +65,7 @@ class ExitFinalReportController extends Controller
     public function prepare(Request $request,int $caseId,ExitFinalReportService $service): RedirectResponse
     {
         $data=$request->validate(['key'=>['required','uuid'],'token'=>['required','string','size:64'],'attendance_reference'=>['required','string','max:120'],
-            'last_attended_on'=>['nullable','date_format:Y-m-d'],'verified_approved_units'=>['required','integer','min:0'],'acknowledge'=>['accepted']]);
+            'last_attended_on'=>['nullable','date_format:Y-m-d'],'verified_approved_units'=>['required','integer','min:0'],'amendment_reason'=>['nullable','string','max:1000'],'previous_report_id'=>['nullable','integer','min:1'],'acknowledge'=>['accepted']]);
         try {
             DB::transaction(function () use ($request,$caseId,$service,$data): void {
                 [$case,$employee]=$this->scope($request,$caseId);
@@ -71,16 +75,27 @@ class ExitFinalReportController extends Controller
                 if ($old!==null) {
                     if ((int)$old->case_id===$caseId && (int)$old->prepared_by===(int)$request->user()->id && hash_equals($old->snapshot_hash,$data['token'])
                         && $old->attendance_reference===$ref && $old->last_attended_on===($data['last_attended_on']??null)
-                        && (int)$old->verified_approved_units===(int)$data['verified_approved_units']) return;
+                        && (int)$old->verified_approved_units===(int)$data['verified_approved_units']) {
+                        $amendment=DB::table('employee_exit_report_amendments')->where('report_id',$old->id)->first();
+                        if (($amendment===null && empty($data['previous_report_id']) && trim($data['amendment_reason']??'')==='')
+                            || ($amendment!==null && (int)$amendment->previous_report_id===(int)($data['previous_report_id']??0)
+                                && $amendment->reason===trim($data['amendment_reason']??''))) return;
+                    }
                     throw new DomainException('Kunci operasi sudah digunakan.');
                 }
-                if (DB::table('employee_exit_report_confirmations')->where('case_id',$caseId)->exists()) throw new DomainException('Laporan akhir telah disahkan.');
+                $current=$this->currentConfirmation($caseId);
+                $amendmentReason=trim($data['amendment_reason']??'');
+                if ($current!==null && ((int)($data['previous_report_id']??0)!==(int)$current->report_id || $amendmentReason==='' || $this->hasSettlement($employee->id))) {
+                    throw new DomainException('Pindaan memerlukan sebab, laporan asal yang masih aktif dan tiada kes penyelesaian.');
+                }
+                if ($current===null && (!empty($data['previous_report_id']) || $amendmentReason!=='')) throw new DomainException('Tiada laporan asal untuk dipinda.');
                 $snapshot=$service->snapshot($employee,$case);
                 if (!hash_equals($service->fingerprint($snapshot),$data['token'])) throw new DomainException('Rekod berubah. Refresh sebelum menyediakan laporan.');
                 $service->assertAttendance($employee,$case,$snapshot,$data['last_attended_on']??null,(int)$data['verified_approved_units']);
                 $id=DB::table('employee_exit_final_reports')->insertGetId(['case_id'=>$caseId,'prepared_by'=>$request->user()->id,'operation_key'=>$data['key'],
                     'attendance_reference'=>$ref,'last_attended_on'=>$data['last_attended_on']??null,'verified_approved_units'=>$data['verified_approved_units'],
                     'snapshot'=>json_encode($snapshot,JSON_THROW_ON_ERROR),'snapshot_hash'=>$data['token'],'created_at'=>now()]);
+                if ($current!==null) DB::table('employee_exit_report_amendments')->insert(['report_id'=>$id,'previous_report_id'=>$current->report_id,'reason'=>$amendmentReason,'created_at'=>now()]);
                 $this->audit($request,$id,'prepared');
             },3);
         } catch (DomainException $e) { throw ValidationException::withMessages(['attendance_reference'=>$e->getMessage()]); }
@@ -98,15 +113,23 @@ class ExitFinalReportController extends Controller
                 abort_if((int)$row->prepared_by===(int)$request->user()->id,403);
                 $reference=trim($data['reference']);
                 if ($reference==='') throw new DomainException('Rujukan pengesahan diperlukan.');
-                $old=DB::table('employee_exit_report_confirmations')->where('case_id',$caseId)->first();
+                $old=$this->currentConfirmation($caseId);
                 if ($old!==null) {
                     if ((int)$old->report_id===$report && (int)$old->confirmed_by===(int)$request->user()->id && $old->reference===$reference) return;
-                    throw new DomainException('Laporan akhir lain telah disahkan.');
                 }
+                $amendment=DB::table('employee_exit_report_amendments')->where('report_id',$report)->first();
+                if ($old!==null && ($amendment===null || (int)$amendment->previous_report_id!==(int)$old->report_id || $this->hasSettlement($employee->id))) {
+                    throw new DomainException('Pindaan tidak lagi sepadan atau penyelesaian telah wujud.');
+                }
+                if ($old===null && $amendment!==null) throw new DomainException('Laporan asal tidak tersedia.');
                 $snapshot=$service->snapshot($employee,$case);
                 if (!hash_equals($row->snapshot_hash,$service->fingerprint($snapshot))) throw new DomainException('Rekod sumber berubah. Sediakan draf laporan baharu.');
                 $service->assertAttendance($employee,$case,$snapshot,$row->last_attended_on,(int)$row->verified_approved_units);
-                DB::table('employee_exit_report_confirmations')->insert(['report_id'=>$report,'case_id'=>$caseId,'confirmed_by'=>$request->user()->id,'reference'=>$reference,'created_at'=>now()]);
+                if ($old===null) {
+                    DB::table('employee_exit_report_confirmations')->insert(['report_id'=>$report,'case_id'=>$caseId,'confirmed_by'=>$request->user()->id,'reference'=>$reference,'created_at'=>now()]);
+                } else {
+                    DB::table('employee_exit_report_amendment_confirmations')->insert(['report_id'=>$report,'case_id'=>$caseId,'previous_report_id'=>$old->report_id,'confirmed_by'=>$request->user()->id,'reference'=>$reference,'created_at'=>now()]);
+                }
                 $this->audit($request,$report,'confirmed');
             },3);
         } catch (DomainException $e) { throw ValidationException::withMessages(['reference'=>$e->getMessage()]); }
@@ -120,7 +143,7 @@ class ExitFinalReportController extends Controller
             DB::transaction(function () use ($request,$caseId,$service,$settlements,$data): void {
                 [$case,$employee]=$this->scope($request,$caseId);
                 abort_unless($request->user()->can('leave.settlement.prepare'),403);
-                $confirmed=DB::table('employee_exit_report_confirmations')->where('case_id',$caseId)->first();
+                $confirmed=$this->currentConfirmation($caseId);
                 if ($confirmed===null) throw new DomainException('Laporan akhir belum disahkan.');
                 $row=DB::table('employee_exit_final_reports')->where('id',$confirmed->report_id)->where('case_id',$caseId)->first();
                 if ($row===null) throw new DomainException('Rekod pengesahan tidak sepadan.');
@@ -157,6 +180,17 @@ class ExitFinalReportController extends Controller
             },3);
         } catch (DomainException $e) { throw ValidationException::withMessages(['settlement_reference'=>$e->getMessage()]); }
         return back()->with('success','Kes penyelesaian negatif disediakan. Baki belum berubah.');
+    }
+
+    private function currentConfirmation(int $caseId): ?object
+    {
+        return DB::table('employee_exit_report_amendment_confirmations')->where('case_id',$caseId)->orderByDesc('id')->first()
+            ?? DB::table('employee_exit_report_confirmations')->where('case_id',$caseId)->first();
+    }
+
+    private function hasSettlement(int $employeeId): bool
+    {
+        return DB::table('leave_exit_settlements')->where('employee_id',$employeeId)->exists();
     }
 
     private function audit(Request $request,int $report,string $action): void

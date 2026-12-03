@@ -1,3 +1,7 @@
+# 3 December 2026 — TP-AP03 report amendment before settlement
+
+Confirmed report may be amended through a new draft with previous report ID and mandatory reason, fresh snapshot, independent HR confirmation and append-only lineage. Latest confirmed report is effective for linking settlement; previous confirmed report remains visible as history. Block amendment when any legacy/linked exit settlement exists (post-settlement correction/reversal not yet implemented). Migration 2026_12_04_050000. No local migration/build/runtime verified.
+
 # 3 December 2026 — TP-AP01–07 approved by Owner; first implementation slice
 
 All seven decisions approved, see docs/decisions/TP_EXIT_APPROVALS.md. TP-AP01/02 implemented in AnnualEntitlementCalculator: count exit month full and round exact exit tie up using integer half-day units; non-exit new-hire tie handling unchanged. TP-AP06 permits retrospective creation with mandatory reason and document reference; independent confirmation, assignment/leave impact guards and immutable evidence preserved. Existing prior-year final settlement remains unsupported; historical date registration does not imply automatic ledger settlement. AP03/04/05/07 approved, implementation pending. Migration 2026_12_04_040000 additive. Local runtime/build and migration not executed.
