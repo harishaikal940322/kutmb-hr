@@ -1,3 +1,7 @@
+# 3 December 2026 — HR Manager promotion case access
+
+Owner authorized HR Manager to also create cases and carry out preparation. Added existing `leave.adjustment.prepare` to local HR Manager defaults and template; the shared permission also permits ordinary balance-adjustment preparation. Promotion listing and step labels now identify both HR Executive and HR Manager for recording/preparation. No new permission, removal of permission, or change to the independent checker guard: the same actor cannot decide their own prepared adjustment and own-account restrictions remain. No other role or workflow expanded. Existing development role grants must be updated through authorized RBAC management (grant only `leave.adjustment.prepare` to HR Manager), or the existing explicit `DevelopmentLeaveAccessSeeder` on verified local synthetic DB if its broader default-grant restoration is intended; ordinary role seeding preserves existing edits. Source edits made via GitHub main; runtime checks, database permission sync and local build not performed here.
+
 # 3 December 2026 — Business Process-Driven promotion pilot
 
 - Added **Cuti Tahunan → Pelarasan Kenaikan Pangkat** at `/leave/annual/promotions`. Uses existing entitlement and adjustment permissions. The paginated case list filters by case/employee, status and year. The case uses confirmed assignment records or starts from a proposed date. The seven steps identify the HR Executive, HR Manager, independent checker and system using stored actors, dates and links. The case manages leave impact only.
