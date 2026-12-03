@@ -75,7 +75,10 @@ function formatDate(value: string | null) {
     <Head :title="'Pekerja · ' + employee.display_name" />
     <main class="mx-auto w-full max-w-6xl min-w-0 space-y-6 px-4 py-6 sm:px-6">
         <header class="space-y-3">
-            <Link href="/employees" class="inline-flex items-center text-sm font-medium text-muted-foreground hover:text-foreground">← Kembali ke direktori pekerja</Link>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <Link href="/employees" class="inline-flex items-center text-sm font-medium text-muted-foreground hover:text-foreground">← Kembali ke direktori pekerja</Link>
+                <Link v-if="canAssign" :href="'/employees/promotions/create?employee=' + employee.id" class="inline-flex min-h-9 items-center rounded-md border border-input px-3 text-sm font-semibold hover:bg-muted">Urus kenaikan pangkat</Link>
+            </div>
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <p class="text-xs font-semibold tracking-[0.14em] text-primary uppercase">MOD-004 · PROFIL PEKERJA</p>
