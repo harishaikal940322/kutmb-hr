@@ -38,6 +38,10 @@ function isNavigationItemActive(href: NavItem['href']) {
     const targetPath = normalizePath(hrefValue);
     const currentPath = normalizePath(currentUrl.value);
 
+    if (targetPath === '/employees' && (currentPath === '/employees/promotions' || currentPath.startsWith('/employees/promotions/'))) {
+        return false;
+    }
+
     return targetPath === '/'
         ? currentPath === '/'
         : currentPath === targetPath || currentPath.startsWith(targetPath + '/');
