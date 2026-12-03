@@ -18,7 +18,7 @@ class NavigationMenuService
         $visible = [];
 
         foreach ($menus as $key => $menu) {
-            if (in_array($key, ['organization.references.index', 'organization.offices.index', 'employees.index', 'employees.self', 'leave.calendar.drafts.index', 'leave.policy.drafts.index', 'leave.annual.index', 'leave.annual.entitlements', 'leave.annual.year-end', 'leave.annual.promotions'], true) && ! app()->environment(['local', 'testing'])) {
+            if (in_array($key, ['organization.references.index', 'organization.offices.index', 'employees.index', 'employees.promotions.index', 'employees.self', 'leave.calendar.drafts.index', 'leave.policy.drafts.index', 'leave.annual.index', 'leave.annual.entitlements', 'leave.annual.year-end', 'leave.annual.promotions'], true) && ! app()->environment(['local', 'testing'])) {
                 continue;
             }
 
@@ -35,6 +35,13 @@ class NavigationMenuService
 
             if ($key === 'leave.annual.index') {
                 if (AnnualLeaveWorkflowController::capabilities($user)['module']) {
+                    $visible[] = $key;
+                }
+                continue;
+            }
+
+            if ($key === 'employees.promotions.index') {
+                if ($user->can('hr.employees.view') && $user->can('hr.assignments.manage')) {
                     $visible[] = $key;
                 }
                 continue;
