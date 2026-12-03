@@ -84,7 +84,7 @@ class AnnualLeaveWorkflowController extends Controller
             'can_view_exit_planning' => $self && $linked && \Illuminate\Support\Facades\Schema::hasTable('employee_exit_confirmations')
                 && DB::table('employee_exit_cases as c')->join('employee_exit_confirmations as conf','conf.case_id','=','c.id')
                     ->join('employees as e','e.id','=','c.employee_id')->where('e.user_id',$user->id)
-                    ->whereColumn('e.service_end','c.official_end')->where('c.official_end','>=',$today)->where('e.service_start','<=',$today)->exists(),
+                    ->whereNotExists(fn ($q)=>$q->from('employee_exit_case_retirements as retired')->whereColumn('retired.case_id','c.id'))->whereColumn('e.service_end','c.official_end')->where('c.official_end','>=',$today)->where('e.service_start','<=',$today)->exists(),
             'technical' => $technical,
             'needs_employee' => ($self || $team) && ! $linked,
             'needs_unit' => $team && $linked && ! $unitAvailable,

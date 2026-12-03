@@ -24,7 +24,7 @@ class StaffExitPlanningController extends Controller
             $today = now('Asia/Kuala_Lumpur')->toDateString();
             abort_if($employee->service_start > $today || $employee->service_end === null || $employee->service_end < $today, 404);
             $case = DB::table('employee_exit_cases as c')->join('employee_exit_confirmations as conf','conf.case_id','=','c.id')
-                ->where('c.employee_id',$employee->id)->where('c.official_end',$employee->service_end)->first(['c.*']);
+                ->where('c.employee_id',$employee->id)->where('c.official_end',$employee->service_end)->whereNotExists(fn ($q)=>$q->from('employee_exit_case_retirements as retired')->whereColumn('retired.case_id','c.id'))->first(['c.*']);
             abort_if($case === null, 404);
             $plan = $planner->preview($employee,$case);
             unset($plan['settlement_id'], $plan['calendar_versions']);

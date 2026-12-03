@@ -1,3 +1,7 @@
+# 3 December 2026 — TP-AP05/07 exit case amendments and cancellation
+
+Draft cancellation records immutable outcome; confirmed cases require independent HR proposal and decision. Approved date amendment creates replacement confirmed case, retires original, updates profile atomically. Confirmed cancellation clears service_end; old case/history retained. Rejected change leaves original active. Date impact checks service/notice/retirement, assignment and current request range/slot conflicts, later-year credits, closed years and existing negative settlements. Existing settlements and closed-year reconciliation remain blocked; no automatic reversal. New case after cancellation permitted; unique historical employee/date index replaced with lookup index; application serializes on employee lock. Staff self-planning and final report exclude retired cases. Migration 2026_12_04_060000. No local migration/build/runtime executed. Review case > Pindaan & pembatalan.
+
 # 3 December 2026 — TP-AP03 report amendment before settlement
 
 Confirmed report may be amended through a new draft with previous report ID and mandatory reason, fresh snapshot, independent HR confirmation and append-only lineage. Latest confirmed report is effective for linking settlement; previous confirmed report remains visible as history. Block amendment when any legacy/linked exit settlement exists (post-settlement correction/reversal not yet implemented). Migration 2026_12_04_050000. No local migration/build/runtime verified.

@@ -29,10 +29,10 @@ class EmployeeExitController extends Controller
         $base = DB::table('employees as e')->where(fn ($q)=>$q->whereNull('e.user_id')->orWhere('e.user_id','<>',$actor))
             ->when($q !== '',fn ($query)=>$query->where(fn ($query)=>$query->where('e.display_name','like','%'.$q.'%')->orWhere('e.employee_no','like','%'.$q.'%')));
         $cases = (clone $base)->join('employee_exit_cases as c','c.employee_id','=','e.id')
-            ->leftJoin('employee_exit_confirmations as conf','conf.case_id','=','c.id')
-            ->orderByDesc('c.id')->paginate(15,['c.id','c.exit_type','c.official_end','e.display_name','e.employee_no','conf.created_at as confirmed_at'],'page')->withQueryString();
+            ->leftJoin('employee_exit_confirmations as conf','conf.case_id','=','c.id')->leftJoin('employee_exit_case_retirements as retired','retired.case_id','=','c.id')
+            ->orderByDesc('c.id')->paginate(15,['c.id','c.exit_type','c.official_end','e.display_name','e.employee_no','conf.created_at as confirmed_at','retired.action as retired_action'],'page')->withQueryString();
         $employees = $canPrepare ? (clone $base)->where('e.service_start','<=',now('Asia/Kuala_Lumpur')->toDateString())
-            ->whereNotExists(fn ($q)=>$q->from('employee_exit_cases as c')->whereColumn('c.employee_id','e.id'))
+            ->whereNotExists(fn ($q)=>$q->from('employee_exit_cases as c')->whereColumn('c.employee_id','e.id')->whereNotExists(fn ($sub)=>$sub->from('employee_exit_case_retirements as retired')->whereColumn('retired.case_id','c.id')))
             ->orderBy('e.display_name')->orderBy('e.id')->paginate(15,['e.id','e.display_name','e.employee_no','e.service_end','e.service_start','e.confirmation_date'],'employee_page')->withQueryString() : null;
         return Inertia::render('employees/ExitIndex',['cases'=>$cases,'employees'=>$employees,'q'=>$q,'canPrepare'=>$canPrepare,'today'=>now('Asia/Kuala_Lumpur')->toDateString()]);
     }
@@ -68,7 +68,7 @@ class EmployeeExitController extends Controller
                 || ($data['exit_type'] === 'RETIREMENT' && CarbonImmutable::parse($end)->endOfMonth()->toDateString() !== $end)) {
                 throw ValidationException::withMessages(['employee'=>'Tarikh tamat rasmi, tarikh notis atau akhir bulan persaraan tidak sepadan.']);
             }
-            $existing = DB::table('employee_exit_cases')->where('employee_id',$employee->id)->first();
+            $existing = DB::table('employee_exit_cases as c')->where('employee_id',$employee->id)->whereNotExists(fn ($q)=>$q->from('employee_exit_case_retirements as retired')->whereColumn('retired.case_id','c.id'))->first();
             if ($existing !== null) {
                 if ($existing->official_end === $end && $existing->exit_type === $data['exit_type'] && $existing->notice_received_on === $notice && $existing->reference === $reference) return (int) $existing->id;
                 throw ValidationException::withMessages(['employee'=>'Pekerja sudah mempunyai kes tamat perkhidmatan. Semak rekod asal.']);
@@ -96,12 +96,13 @@ class EmployeeExitController extends Controller
             $employee=DB::table('employees')->where('id',$case->employee_id)->lockForUpdate()->first();
             abort_if($employee===null || (int) $employee->user_id===(int) $request->user()->id,404);
             $confirmation=DB::table('employee_exit_confirmations')->where('case_id',$caseId)->first();
-            $reason=$confirmation!==null?'Tarikh rasmi sudah disahkan.':((int) $case->created_by===(int) $request->user()->id?'Pegawai HR lain perlu mengesahkan.':$this->confirmationBlocker($employee,$case));
+            $retired=DB::table('employee_exit_case_retirements')->where('case_id',$caseId)->first();
+            $reason=$retired!==null?'Kes ini telah ditutup.':($confirmation!==null?'Tarikh rasmi sudah disahkan.':((int) $case->created_by===(int) $request->user()->id?'Pegawai HR lain perlu mengesahkan.':$this->confirmationBlocker($employee,$case)));
             return ['caseRecord'=>['id'=>$case->id,'employee_id'=>$employee->id,'display_name'=>$employee->display_name,'employee_no'=>$employee->employee_no,
                 'exit_type'=>$case->exit_type,'official_end'=>$case->official_end,'profile_end'=>$employee->service_end,'retrospective_reason'=>DB::table('employee_exit_retrospective_evidence')->where('case_id',$caseId)->value('reason'),'notice_received_on'=>$case->notice_received_on,'reference'=>$case->reference,
-                'confirmed_at'=>$confirmation->created_at??null,'confirmation_reference'=>$confirmation->reference??null],
+                'retired_action'=>$retired->action??null,'replacement_case_id'=>$retired->replacement_case_id??null,'confirmed_at'=>$confirmation->created_at??null,'confirmation_reference'=>$confirmation->reference??null],
                 'canConfirm'=>$request->user()->can('leave.settlement.confirm'),'confirmReason'=>$reason,
-                'plan'=>$confirmation!==null?$planner->preview($employee,$case):null];
+                'plan'=>$confirmation!==null && $retired===null?$planner->preview($employee,$case):null];
         },3);
         return Inertia::render('employees/ExitDetail',$props);
     }
@@ -120,6 +121,7 @@ class EmployeeExitController extends Controller
             abort_if($case===null,404);
             $employee=DB::table('employees')->where('id',$case->employee_id)->lockForUpdate()->first();
             abort_if($employee===null || (int) $employee->user_id===(int) $request->user()->id || (int) $case->created_by===(int) $request->user()->id,403);
+            if (DB::table('employee_exit_case_retirements')->where('case_id',$caseId)->exists()) throw ValidationException::withMessages(['reference'=>'Kes ini telah ditutup.']);
             $old=DB::table('employee_exit_confirmations')->where('case_id',$caseId)->first();
             if ($old!==null) {
                 if ((int) $old->confirmed_by===(int) $request->user()->id && $old->reference===$reference) return;
@@ -148,7 +150,7 @@ class EmployeeExitController extends Controller
             return 'Tarikh tamat tidak sepadan dengan sejarah perkhidmatan.';
         }
         if (DB::table('employee_exit_confirmations as conf')->join('employee_exit_cases as c','c.id','=','conf.case_id')
-            ->where('c.employee_id',$employee->id)->where('c.id','<>',$case->id)->exists()) {
+            ->where('c.employee_id',$employee->id)->where('c.id','<>',$case->id)->whereNotExists(fn ($q)=>$q->from('employee_exit_case_retirements as retired')->whereColumn('retired.case_id','c.id'))->exists()) {
             return 'Pekerja mempunyai kes tamat lain yang disahkan.';
         }
         if (DB::table('employee_assignments')->where('employee_id',$employee->id)

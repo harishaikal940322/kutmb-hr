@@ -25,7 +25,7 @@ class ExitFinalReportController extends Controller
         abort_if($case===null,404);
         $employee=DB::table('employees')->where('id',$case->employee_id)->lockForUpdate()->first();
         abort_if($employee===null || (int)$employee->user_id===(int)$request->user()->id,404);
-        abort_unless(DB::table('employee_exit_confirmations')->where('case_id',$caseId)->exists(),409);
+        abort_unless(DB::table('employee_exit_confirmations')->where('case_id',$caseId)->exists() && !DB::table('employee_exit_case_retirements')->where('case_id',$caseId)->exists(),409);
         return [$case,$employee];
     }
 
