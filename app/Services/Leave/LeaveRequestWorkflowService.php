@@ -226,6 +226,7 @@ class LeaveRequestWorkflowService
                 'current_step_order' => $firstStep['step_order'],
                 'updated_at' => now(),
             ]);
+            app(CorrectionDeadlineService::class)->resubmitted((int) $previousRevision->id);
             $this->audit('hr.leave.request_resubmitted', $requestId, $userId, $reservationOperationKey);
 
             return [
@@ -505,6 +506,9 @@ class LeaveRequestWorkflowService
         $reason = $this->normalizeReason($reason);
 
         return DB::transaction(function () use ($actorId, $requestId, $operationKey, $decision, $reason): array {
+            if ($decision === 'RETURN_FOR_CORRECTION') {
+                $this->lockSubmissionGuards();
+            }
             $candidate = DB::table('leave_requests')->where('id', $requestId)->first(['employee_id']);
             if ($candidate === null) {
                 throw new DomainException('The leave request does not exist.');
@@ -589,6 +593,7 @@ class LeaveRequestWorkflowService
                 $this->balances->release($actorId, (int) $revision->reservation_id, 'CORRECTION_RETURN', $operationKey.':r', (int) $currentStep->assignment_id);
             }
 
+            $actionAt = CarbonImmutable::now(config('app.timezone'));
             $actionId = DB::table('leave_workflow_actions')->insertGetId([
                 'revision_id' => $revision->id,
                 'approval_step_id' => $currentStep->id,
@@ -598,8 +603,11 @@ class LeaveRequestWorkflowService
                 'reason' => $reason,
                 'operation_key' => $operationKey,
                 'payload_hash' => $payloadHash,
-                'created_at' => now(),
+                'created_at' => $actionAt,
             ]);
+            if ($plan['terminal'] && $decision === 'RETURN_FOR_CORRECTION') {
+                app(CorrectionDeadlineService::class)->record((int) $revision->id, (int) $actionId, $actionAt);
+            }
             $update = [
                 'status' => $plan['request_status'],
                 'current_step_order' => $plan['next_step_order'],
