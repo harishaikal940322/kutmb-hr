@@ -74,6 +74,7 @@ class AnnualLeaveWorkflowController extends Controller
             'can_manage_calendar' => $calendar,
             'can_manage_policy' => $policy,
             'can_view_reports' => $reports,
+            'can_recover_corrections' => $reports && $user->can('leave.attendance.review'),
             'can_preview_year_end' => $yearEnd,
             'can_record_on_behalf' => $record,
             'can_manage_adjustments' => $adjustments,
