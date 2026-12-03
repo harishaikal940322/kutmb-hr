@@ -31,6 +31,7 @@ const props = defineProps<{
     assignments: Assignment[];
     today: string;
     canCreate: boolean;
+    canManageChanges: boolean;
     canLink: boolean;
 }>();
 
@@ -86,7 +87,10 @@ function formatDate(value: string) {
                 <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Direktori Pekerja</h1>
                 <p class="max-w-2xl text-sm leading-6 text-muted-foreground">Urus rekod asas pekerja, maklumat perkhidmatan dan penempatan organisasi.</p>
             </div>
-            <Link v-if="canCreate" href="/employees/create" :class="primaryClass">+ Tambah pekerja</Link>
+            <div class="flex flex-wrap gap-2">
+                <Link v-if="canManageChanges" href="/employees/promotions" :class="primaryClass">Pengurusan Perubahan</Link>
+                <Link v-if="canCreate" href="/employees/create" :class="primaryClass">+ Tambah pekerja</Link>
+            </div>
         </header>
 
         <form class="grid gap-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end" role="search" @submit.prevent="visitPage(1, true)">
