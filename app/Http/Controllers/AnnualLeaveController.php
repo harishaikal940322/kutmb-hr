@@ -218,9 +218,45 @@ class AnnualLeaveController extends Controller
             'year' => ['required', 'integer', 'min:'.$year, 'max:'.($year + 1)],
             'units' => ['required', 'integer', 'min:1', 'max:100000'],
             'effective_from' => ['required', 'date_format:Y-m-d'],
-            'reference' => ['required', 'string', 'max:120'],
+            'reference' => ['nullable', 'string', 'max:120'],
+            'confirmation_type' => ['nullable', 'string', 'in:annual,promotion,service,correction,other'],
+            'document_reference' => ['nullable', 'string', 'max:40'],
+            'confirmation_notes' => ['nullable', 'string', 'max:100'],
             'key' => ['required', 'uuid'],
         ]);
+        // Keep the existing immutable reference and legacy callers compatible.
+        // Structured submissions must provide both a category and an explanation.
+        $structured = $request->hasAny(['confirmation_type', 'document_reference', 'confirmation_notes']);
+        if ($structured) {
+            $labels = [
+                'annual' => 'Penetapan tahunan',
+                'promotion' => 'Kenaikan pangkat',
+                'service' => 'Tempoh perkhidmatan',
+                'correction' => 'Pembetulan rekod',
+                'other' => 'Lain-lain',
+            ];
+            $type = $data['confirmation_type'] ?? null;
+            $notes = trim($data['confirmation_notes'] ?? '');
+            $document = trim($data['document_reference'] ?? '');
+            $errors = [];
+            if ($type === null) {
+                $errors['confirmation_type'] = 'Pilih jenis pengesahan.';
+            }
+            if ($notes === '') {
+                $errors['confirmation_notes'] = 'Nyatakan sebab pengesahan kadar.';
+            }
+            if ($errors !== []) {
+                throw ValidationException::withMessages($errors);
+            }
+            $reference = $labels[$type].($document !== '' ? ' | Ruj: '.$document : '').' | Catatan: '.$notes;
+        } else {
+            $reference = trim($data['reference'] ?? '');
+        }
+        if ($reference === '' || strlen($reference) > 120) {
+            throw ValidationException::withMessages([
+                $structured ? 'confirmation_notes' : 'reference' => 'Ringkaskan rujukan dan catatan; jumlah rekod pengesahan mestilah 1 hingga 120 bait.',
+            ]);
+        }
         $annualId = DB::table('leave_annual_accounts')->where('employee_id', $employee)
             ->where('leave_year', $data['year'])->value('id');
         if ($annualId === null) {
@@ -228,7 +264,7 @@ class AnnualLeaveController extends Controller
         }
         try {
             $capacity->confirmRate($request->user()->id, (int) $annualId, $data['effective_from'],
-                (int) $data['units'], $data['reference'], $data['key']);
+                (int) $data['units'], $reference, $data['key']);
         } catch (DomainException $exception) {
             throw ValidationException::withMessages(['units' => $exception->getMessage()]);
         }
