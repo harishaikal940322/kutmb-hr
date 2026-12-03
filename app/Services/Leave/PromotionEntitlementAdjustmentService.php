@@ -66,10 +66,13 @@ class PromotionEntitlementAdjustmentService
             return null;
         }
 
+        $record = DB::table('employee_promotion_cases')->where('assignment_id', $new->id)
+            ->where('old_assignment_id', $old->id)->whereNotNull('confirmed_at')->first(['old_position', 'new_position']);
+
         return [
             'assignment_id' => (int) $new->id,
-            'old_position' => $this->positionAt((int) $employee->user_id, $old->effective_to),
-            'new_position' => $this->positionAt((int) $employee->user_id, $date),
+            'old_position' => $record?->old_position ?? $this->positionAt((int) $employee->user_id, $old->effective_to),
+            'new_position' => $record?->new_position ?? $this->positionAt((int) $employee->user_id, $date),
             'old_category' => $old->name,
             'new_category' => $new->name,
             'effective_on' => $new->effective_from,
@@ -233,9 +236,10 @@ class PromotionEntitlementAdjustmentService
                 $this->totals->forAccounts((int) $annual->id, (int) $tabung->id),
                 $this->totals->pendingAnnualUnits((int) $annual->id),
             ]);
+            $employment = $this->employment($employee, $promotionDate, $lock);
             $summary = [
-                'old_position' => $this->positionAt((int) $employee->user_id, $assignments[0]->effective_to),
-                'new_position' => $this->positionAt((int) $employee->user_id, $promotionDate),
+                'old_position' => $employment['old_position'] ?? $this->positionAt((int) $employee->user_id, $assignments[0]->effective_to),
+                'new_position' => $employment['new_position'] ?? $this->positionAt((int) $employee->user_id, $promotionDate),
                 'old_category' => $assignments[0]->category_name,
                 'new_category' => $assignments[1]->category_name,
                 'effective_on' => $promotionDate,
