@@ -66,11 +66,11 @@ function submit(step: Step) {
 }
 
 const panels = computed(() => [
-    { title: 'Rekod kes', role: 'Eksekutif HR', status: 'Direkodkan', action: null },
+    { title: 'Rekod kes', role: 'Eksekutif HR / Pengurus HR', status: 'Direkodkan', action: null },
     { title: 'Semak rekod pekerjaan dan tarikh', role: 'Pengurus HR', status: props.case.validation ? 'Disemak' : 'Belum disemak', action: 'validate' },
     { title: 'Kira impak kelayakan', role: 'Sistem · dimulakan oleh Pengurus HR', status: props.case.calculation ? 'Dikira' : 'Belum dikira', action: 'calculate' },
     { title: 'Sahkan had penuh Tabung', role: 'Pengurus HR', status: props.case.cap ? 'Disahkan' : 'Belum disahkan', action: 'cap' },
-    { title: 'Sediakan top-up AL', role: 'Eksekutif HR', status: props.case.adjustment ? 'Disediakan' : 'Belum disediakan', action: 'prepare' },
+    { title: 'Sediakan top-up AL', role: 'Eksekutif HR / Pengurus HR', status: props.case.adjustment ? 'Disediakan' : 'Belum disediakan', action: 'prepare' },
     { title: 'Semak dan putuskan top-up AL', role: 'Pengurus HR bebas', status: props.case.adjustment?.status === 'APPROVED' ? 'Diluluskan' : props.case.adjustment?.status === 'REJECTED' ? 'Ditolak' : 'Belum diputuskan', action: 'approve' },
     { title: 'Pos dan rekod audit', role: 'Sistem', status: props.case.adjustment?.posting ? 'Dipos' : props.case.adjustment?.status === 'REJECTED' ? 'Top-up ditolak' : 'Belum dipos', action: null },
 ] as const);
