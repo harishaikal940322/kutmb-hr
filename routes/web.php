@@ -18,6 +18,7 @@ use App\Http\Controllers\KeycloakController;
 use App\Http\Controllers\LeaveCalendarDraftController;
 use App\Http\Controllers\LeavePolicyDraftController;
 use App\Http\Controllers\CorrectionDeadlinePolicyController;
+use App\Http\Controllers\CorrectionRecoveryController;
 use App\Http\Controllers\LeaveSessionSimulationController;
 use App\Http\Controllers\LeaveSettlementController;
 use App\Http\Controllers\LocalSystemAdminBootstrapController;
@@ -110,6 +111,12 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class])->prefix('leave
     Route::post('/adjustments', [AnnualLeaveAdjustmentController::class, 'store'])->middleware('permission:leave.adjustment.prepare')->name('leave.annual.adjustments.store');
     Route::post('/adjustments/{adjustment}/decision', [AnnualLeaveAdjustmentController::class, 'decide'])->whereNumber('adjustment')->middleware('permission:leave.adjustment.decide')->name('leave.annual.adjustments.decide');
     Route::get('/ledger', [AnnualLeaveOperationsController::class, 'ledger'])->middleware('permission:leave.request.self')->name('leave.annual.ledger');
+    Route::get('/corrections', [CorrectionRecoveryController::class, 'index'])
+        ->middleware(['permission:leave.reports.view', 'permission:leave.attendance.review'])->name('leave.annual.corrections');
+    Route::post('/corrections/{deadline}/recover', [CorrectionRecoveryController::class, 'recover'])->whereNumber('deadline')
+        ->middleware(['permission:leave.reports.view', 'permission:leave.attendance.review'])->name('leave.annual.corrections.recover');
+    Route::get('/correction-notices', [CorrectionRecoveryController::class, 'notices'])->name('leave.annual.correction-notices');
+    Route::post('/correction-notices/{notice}/read', [CorrectionRecoveryController::class, 'read'])->whereNumber('notice')->name('leave.annual.correction-notices.read');
     Route::get('/reports', [AnnualLeaveOperationsController::class, 'reports'])->middleware('permission:leave.reports.view')->name('leave.annual.reports');
     Route::post('/reports/reviews/{review}/outcome', [AnnualLeaveOperationsController::class, 'recordReviewOutcome'])->whereNumber('review')->middleware(['permission:leave.reports.view', 'permission:leave.attendance.review'])->name('leave.annual.reviews.outcome');
     Route::get('/year-end', [AnnualLeaveOperationsController::class, 'yearEnd'])->middleware('permission:leave.year-end.preview')->name('leave.annual.year-end');
@@ -214,6 +221,8 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:lea
 Route::middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:leave.policy.manage'])
     ->prefix('leave/policy-drafts')->name('leave.policy.drafts.')->group(function (): void {
         Route::get('/', [LeavePolicyDraftController::class, 'index'])->name('index');
+        Route::post('/correction-deadline/{policy}/activate', [CorrectionRecoveryController::class, 'activate'])->whereNumber('policy')
+            ->middleware('permission:leave.entitlement.confirm')->name('correction-deadline.activate');
         Route::post('/correction-deadline', [CorrectionDeadlinePolicyController::class, 'store'])->middleware('permission:leave.entitlement.confirm')->name('correction-deadline.store');
         Route::post('/', [LeavePolicyDraftController::class, 'store'])->name('store');
         Route::patch('/{versionId}/cancellation', [LeavePolicyDraftController::class, 'setVersionCancellation'])->whereNumber('versionId')->name('cancellation');
