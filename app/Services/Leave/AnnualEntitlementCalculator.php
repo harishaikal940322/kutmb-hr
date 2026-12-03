@@ -11,8 +11,8 @@ class AnnualEntitlementCalculator
 {
     /**
      * CT-DEC-003/036: a new hire's start month counts in full.
-     * Termination is supported only on a month end; partial-month and exact
-     * rounding-tie policy remain unresolved. No rate-band selection or posting.
+     * TP-AP01/02: exit month counts in full; exit rounding ties go upwards.
+     * Ordinary new-hire ties remain under their existing HR review policy.
      *
      * @return array{calculation_type:string,eligible_months:int,annual_half_day_units:int,prorated_half_day_units:int,period_start:string,period_end:string,can_use_for_confirmation:bool}
      */
@@ -33,18 +33,13 @@ class AnnualEntitlementCalculator
 
         $newHire = $start >= $first;
         $termination = $end !== null && $end <= $last;
-        if ($termination && $end->format('j') !== $end->format('t')) {
-            throw new DomainException('Penamatan pada pertengahan bulan memerlukan keputusan kaedah prorata HR.');
-        }
-
         $periodStart = $newHire ? $start : $first;
         $periodEnd = $termination ? $end : $last;
         $months = (int) $periodEnd->format('n') - (int) $periodStart->format('n') + 1;
 
-        // All arithmetic is in half-day units. Reject an exact tie rather than
-        // silently choosing a rounding policy that HR has not confirmed.
+        // Integer half-day arithmetic: TP-AP02 applies to exit calculations.
         $numerator = $annualUnits * $months;
-        if ($numerator % 12 === 6) {
+        if (! $termination && $numerator % 12 === 6) {
             throw new DomainException('Hasil tepat di antara dua unit separuh hari memerlukan keputusan pembundaran HR.');
         }
 

@@ -34,14 +34,14 @@ class EmployeeExitController extends Controller
         $employees = $canPrepare ? (clone $base)->where('e.service_start','<=',now('Asia/Kuala_Lumpur')->toDateString())
             ->whereNotExists(fn ($q)=>$q->from('employee_exit_cases as c')->whereColumn('c.employee_id','e.id'))
             ->orderBy('e.display_name')->orderBy('e.id')->paginate(15,['e.id','e.display_name','e.employee_no','e.service_end','e.service_start','e.confirmation_date'],'employee_page')->withQueryString() : null;
-        return Inertia::render('employees/ExitIndex',['cases'=>$cases,'employees'=>$employees,'q'=>$q,'canPrepare'=>$canPrepare]);
+        return Inertia::render('employees/ExitIndex',['cases'=>$cases,'employees'=>$employees,'q'=>$q,'canPrepare'=>$canPrepare,'today'=>now('Asia/Kuala_Lumpur')->toDateString()]);
     }
 
     public function store(Request $request): RedirectResponse
     {
         $this->authorizeView($request);
         $data = $request->validate(['employee'=>['required','integer','min:1'],'expected_end'=>['present','nullable','date_format:Y-m-d'],'official_end'=>['required','date_format:Y-m-d'],'exit_type'=>['required','in:RESIGNATION,RETIREMENT,CONTRACT_END'],
-            'notice_received_on'=>['nullable','date_format:Y-m-d','required_if:exit_type,RESIGNATION'],'reference'=>['required','string','max:120']]);
+            'notice_received_on'=>['nullable','date_format:Y-m-d','required_if:exit_type,RESIGNATION'],'reference'=>['required','string','max:120'],'retrospective_reason'=>['nullable','string','max:1000']]);
         $reference = trim($data['reference']);
         if ($reference === '') throw ValidationException::withMessages(['reference'=>'Rujukan dokumen rasmi diperlukan.']);
         $id = DB::transaction(function () use ($request,$data,$reference): int {
@@ -50,8 +50,14 @@ class EmployeeExitController extends Controller
             $end = $data['official_end'];
             if ($employee->service_end !== ($data['expected_end'] ?? null)) throw ValidationException::withMessages(['employee'=>'Tarikh tamat profil berubah. Refresh dan pilih pekerja semula.']);
             if ($employee->service_end !== null && $end !== $employee->service_end) throw ValidationException::withMessages(['official_end'=>'Profil sudah mempunyai tarikh tamat. Pindaan tarikh rasmi memerlukan semakan HR.']);
-            if ($employee->service_start > now('Asia/Kuala_Lumpur')->toDateString() || ($employee->service_end === null && $end < now('Asia/Kuala_Lumpur')->toDateString())) {
-                throw ValidationException::withMessages(['official_end'=>'Kes baharu perlu melibatkan pekerja yang telah mula berkhidmat dan tarikh tamat hari ini atau kemudian. Tarikh retrospektif perlu semakan HR.']);
+            $today=now('Asia/Kuala_Lumpur')->toDateString();
+            $retro=$end<$today;
+            $retroReason=trim($data['retrospective_reason']??'');
+            if ($employee->service_start > $today) {
+                throw ValidationException::withMessages(['official_end'=>'Pekerja belum mula berkhidmat.']);
+            }
+            if ($retro && $retroReason==='') {
+                throw ValidationException::withMessages(['retrospective_reason'=>'Nyatakan sebab tarikh tamat retrospektif untuk semakan HR.']);
             }
             if ($end < $employee->service_start || ($employee->confirmation_date !== null && $end < $employee->confirmation_date)) {
                 throw ValidationException::withMessages(['official_end'=>'Tarikh tamat tidak boleh sebelum tarikh mula atau pengesahan pekerja.']);
@@ -71,6 +77,7 @@ class EmployeeExitController extends Controller
                 'notice_received_on'=>$notice,'official_end'=>$end,'reference'=>$reference,'created_by'=>$request->user()->id,'created_at'=>now()]);
             DB::table('employee_exit_profile_baselines')->insert(['case_id'=>$id,'service_start'=>$employee->service_start,
                 'confirmation_date'=>$employee->confirmation_date,'service_end'=>$employee->service_end,'created_at'=>now()]);
+            if ($retro) DB::table('employee_exit_retrospective_evidence')->insert(['case_id'=>$id,'reason'=>$retroReason,'created_at'=>now()]);
             $this->audit($request,$id,'recorded');
             return $id;
         },3);
@@ -91,7 +98,7 @@ class EmployeeExitController extends Controller
             $confirmation=DB::table('employee_exit_confirmations')->where('case_id',$caseId)->first();
             $reason=$confirmation!==null?'Tarikh rasmi sudah disahkan.':((int) $case->created_by===(int) $request->user()->id?'Pegawai HR lain perlu mengesahkan.':$this->confirmationBlocker($employee,$case));
             return ['caseRecord'=>['id'=>$case->id,'employee_id'=>$employee->id,'display_name'=>$employee->display_name,'employee_no'=>$employee->employee_no,
-                'exit_type'=>$case->exit_type,'official_end'=>$case->official_end,'profile_end'=>$employee->service_end,'notice_received_on'=>$case->notice_received_on,'reference'=>$case->reference,
+                'exit_type'=>$case->exit_type,'official_end'=>$case->official_end,'profile_end'=>$employee->service_end,'retrospective_reason'=>DB::table('employee_exit_retrospective_evidence')->where('case_id',$caseId)->value('reason'),'notice_received_on'=>$case->notice_received_on,'reference'=>$case->reference,
                 'confirmed_at'=>$confirmation->created_at??null,'confirmation_reference'=>$confirmation->reference??null],
                 'canConfirm'=>$request->user()->can('leave.settlement.confirm'),'confirmReason'=>$reason,
                 'plan'=>$confirmation!==null?$planner->preview($employee,$case):null];
