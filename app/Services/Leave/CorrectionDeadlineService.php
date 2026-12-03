@@ -56,11 +56,14 @@ class CorrectionDeadlineService
         DB::table('leave_correction_deadlines')->insert([
             'revision_id' => $revisionId, 'return_action_id' => $actionId,
             'policy_id' => $policy?->id, 'working_days' => $days, 'cutoff_time' => $cutoff,
+            'enforced' => $due !== null && $policy?->activated_at !== null && $policy?->activated_by !== null
+                && $policy->activated_at <= $returned->format('Y-m-d H:i:s'),
             'reminder_days_before' => $reminder, 'returned_at' => $returned->format('Y-m-d H:i:s'),
             'proposed_due_at' => $due, 'proposed_reminder_on' => $remind,
             'working_date_snapshot' => $dates === [] ? null : json_encode($dates, JSON_THROW_ON_ERROR),
             'review_reason' => $reason,
         ]);
+        app(CorrectionExpiryService::class)->returned($revisionId);
     }
 
     public function resubmitted(int $revisionId): void
