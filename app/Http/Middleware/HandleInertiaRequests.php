@@ -47,6 +47,10 @@ class HandleInertiaRequests extends Middleware
             'visibleMenuKeys' => $request->user() === null
                 ? []
                 : app(NavigationMenuService::class)->visibleKeys($request->user()),
+            'correctionNoticeCount' => fn () => $request->user() !== null && app()->environment(['local', 'testing'])
+                && \Illuminate\Support\Facades\Schema::hasTable('leave_correction_notices')
+                ? \Illuminate\Support\Facades\DB::table('leave_correction_notices')->where('recipient_id', $request->user()->id)->whereNull('read_at')->count()
+                : null,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }
