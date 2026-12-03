@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import Breadcrumbs from '@/components/Breadcrumbs.vue';
 import NavUser from '@/components/NavUser.vue';
+import { Link, usePage } from '@inertiajs/vue3';
+import { Bell } from '@lucide/vue';
+const page = usePage<{ correctionNoticeCount?: number | null }>();
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import type { BreadcrumbItem } from '@/types';
 
@@ -24,6 +27,12 @@ withDefaults(
                 <Breadcrumbs :breadcrumbs="breadcrumbs" />
             </div>
         </div>
-        <NavUser />
+        <div class="flex shrink-0 items-center gap-2">
+            <Link v-if="page.props.correctionNoticeCount != null" href="/leave/annual/correction-notices" class="relative flex size-10 items-center justify-center rounded-lg hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" :aria-label="'Notifikasi pembetulan, '+page.props.correctionNoticeCount+' belum dibaca'" title="Notifikasi pembetulan">
+                <Bell class="size-5" aria-hidden="true" />
+                <span v-if="page.props.correctionNoticeCount > 0" class="absolute -right-1 -top-1 min-w-5 rounded-full bg-primary px-1 text-center text-xs text-primary-foreground">{{ Math.min(page.props.correctionNoticeCount,99) }}{{ page.props.correctionNoticeCount>99?'+':'' }}</span>
+            </Link>
+            <NavUser />
+        </div>
     </header>
 </template>
