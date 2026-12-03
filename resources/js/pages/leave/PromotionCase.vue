@@ -14,6 +14,7 @@ type Details = {
     employee: Omit<Employee, 'id'>;
     record: Actor;
     employment: Employment | null;
+    employment_reference: string | null;
     validation: (Actor & { reference: string }) | null;
     calculation: { at: string; actor: string | null; old_rate_units: number; new_rate_units: number; prorated_units: number; adjustment_units: number } | null;
     balances: { annual_half_day_units: number; tabung_half_day_units: number; pending_units: number } | null;
@@ -29,7 +30,7 @@ type Details = {
 const props = defineProps<{ access: AnnualAccess; case: Details; actions: Partial<Record<Step, { enabled: boolean; reason: string | null }>> }>();
 defineOptions({ layout: { breadcrumbs: [{ title: 'Cuti Tahunan', href: '/leave/annual' }, { title: 'Pelarasan Kenaikan Pangkat', href: promotionPath }] } });
 
-const evidence = ref('');
+const evidence = ref(props.case.employment_reference ?? '');
 const capDocument = ref('');
 const capNotes = ref('');
 const decisionReason = ref('');
@@ -105,7 +106,7 @@ const panels = computed(() => [
                     </dl>
                     <p v-else :class="muted">Tiada rekod pekerjaan yang sepadan dengan pekerja dan tarikh ini.</p>
                     <p v-if="props.case.validation" :class="[muted, 'wrap-anywhere']">{{ props.case.validation.actor }} · {{ moment(props.case.validation.at) }} · Rujukan {{ props.case.validation.reference }}</p>
-                    <label v-if="actions.validate?.enabled" :class="[field, 'max-w-lg']"><span>Rujukan pengesahan pekerjaan HR</span><input v-model="evidence" :disabled="form.processing" :class="input" maxlength="120" /></label>
+                    <label v-if="actions.validate?.enabled" :class="[field, 'max-w-lg']"><span>Rujukan pengesahan pekerjaan HR</span><input v-model="evidence" :disabled="form.processing" :class="input" maxlength="120" placeholder="Contoh: HR/KP/2026/001" /></label>
                     <PromotionAction :action="actions.validate" label="Sahkan padanan rekod pekerjaan" :busy="form.processing" :missing="evidenceTooLong ? 'Ringkaskan rujukan kepada 120 bait.' : evidence.trim() ? '' : 'Masukkan rujukan pengesahan HR.'" @act="submit('validate')" />
                 </template>
                 <template v-else-if="index === 2">
