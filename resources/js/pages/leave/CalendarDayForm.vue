@@ -31,7 +31,16 @@ const guidance = computed(() =>
         props.effectiveTo,
     ),
 );
+const disabledReason = computed(() => {
+    if (form.processing) return 'Tarikh sedang disimpan.';
+    if (!form.date || !form.name.trim()) return 'Isi tarikh dan nama cuti.';
+    if (form.date < props.effectiveFrom || (props.effectiveTo && form.date > props.effectiveTo)) return 'Tarikh di luar tempoh versi kalendar.';
+    if (props.days.some(day => day.date === form.date)) return 'Tarikh telah wujud dalam versi ini.';
+    if (form.kind === 'replacement' && !props.days.some(day => String(day.id) === String(form.original_day_id) && day.kind === 'holiday' && !day.cancelled_at && !day.cancelled_by)) return 'Pilih cuti umum asal yang aktif.';
+    return '';
+});
 function submit() {
+    if (disabledReason.value) return;
     form.transform((data) => ({
         ...data,
         original_day_id:
@@ -52,6 +61,8 @@ function submit() {
             >Tarikh<input
                 v-model="form.date"
                 type="date"
+                :min="effectiveFrom"
+                :max="effectiveTo ?? undefined"
                 required
                 class="min-h-10 rounded-md border bg-background px-3"
             /><span class="text-destructive">{{
@@ -109,10 +120,11 @@ function submit() {
         </ul>
         <button
             type="submit"
-            :disabled="form.processing"
+            :disabled="!!disabledReason"
             class="min-h-10 rounded-md bg-primary px-4 text-primary-foreground disabled:opacity-50"
         >
             Tambah ke draf
         </button>
+        <p v-if="disabledReason" class="text-xs text-muted-foreground sm:col-span-2">{{ disabledReason }}</p>
     </form>
 </template>
