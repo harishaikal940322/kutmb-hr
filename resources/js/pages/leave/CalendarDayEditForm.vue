@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { useForm } from '@inertiajs/vue3';
+import { computed, watch } from 'vue';
 const props = defineProps<{
     versionId: number;
     day: { id: number; date: string; name: string };
 }>();
 const form = useForm({ date: props.day.date, name: props.day.name });
+const disabledReason = computed(() => form.processing ? 'Perubahan sedang disimpan.' : !form.date || !form.name.trim() ? 'Isi tarikh dan nama cuti.' : form.date === props.day.date && form.name.trim() === props.day.name ? 'Tiada perubahan untuk disimpan.' : '');
+watch(() => [props.day.date, props.day.name], () => {
+    form.defaults({ date: props.day.date, name: props.day.name });
+    form.reset();
+});
 function submit() {
+    if (disabledReason.value) return;
     form.patch(
         `/leave/calendar-drafts/${props.versionId}/days/${props.day.id}`,
         { preserveScroll: true, errorBag: `calendar-edit-${props.day.id}` },
@@ -38,11 +45,12 @@ function submit() {
             >
             <button
                 type="submit"
-                :disabled="form.processing"
+                :disabled="!!disabledReason"
                 class="min-h-10 rounded-md bg-primary px-4 text-primary-foreground disabled:opacity-50"
             >
                 Simpan perubahan
             </button>
+            <p v-if="disabledReason" class="text-xs text-muted-foreground sm:col-span-2">{{ disabledReason }}</p>
         </form>
     </details>
 </template>
