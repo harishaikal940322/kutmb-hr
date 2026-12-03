@@ -173,7 +173,7 @@ class AnnualLeaveWorkflowController extends Controller
                 ->join('leave_workflow_actions as action', 'action.id', '=', 'deadline.return_action_id')
                 ->whereIn('revision.request_id', $ids)->get(['revision.request_id', 'revision.revision',
                     'deadline.returned_at', 'deadline.working_days', 'deadline.proposed_due_at', 'deadline.proposed_reminder_on',
-                    'deadline.review_reason', 'deadline.resubmitted_at', 'action.reason as correction_reason'])
+                    'deadline.review_reason', 'deadline.resubmitted_at', 'deadline.enforced', 'deadline.closed_at', 'deadline.review_opened_at', 'deadline.finding', 'action.reason as correction_reason'])
                 ->groupBy('request_id') : collect();
             $partialStates = $page === $history
                 ? DB::table('leave_request_partial_cancellations')->whereIn('request_id', $ids)
@@ -187,11 +187,13 @@ class AnnualLeaveWorkflowController extends Controller
                     && $action->action_code === 'RETURN_FOR_CORRECTION');
                 $deadline = $correctionDeadlines->get($row->id, collect())->first(fn ($deadline): bool => (int) $deadline->revision === (int) $row->current_revision);
                 $capabilities = [
-                    'correction_deadline' => $page === $history && $row->status === 'DRAFT' && $returnedForCorrection
+                    'correction_deadline' => $page === $history && in_array($row->status, ['DRAFT', 'CANCELLED'], true) && $returnedForCorrection
                         ? ($deadline === null ? ['review_reason' => 'Rekod lama sebelum konfigurasi tempoh pembetulan; semakan HR diperlukan.'] : [
                             'returned_at' => $deadline->returned_at, 'working_days' => $deadline->working_days,
                             'proposed_due_at' => $deadline->proposed_due_at, 'proposed_reminder_on' => $deadline->proposed_reminder_on,
                             'correction_reason' => $deadline->correction_reason, 'review_reason' => $deadline->review_reason,
+                            'enforced' => (bool) $deadline->enforced, 'closed_at' => $deadline->closed_at, 'review_opened_at' => $deadline->review_opened_at,
+                            'expired' => (bool) $deadline->enforced && $deadline->proposed_due_at !== null && now('Asia/Kuala_Lumpur')->format('Y-m-d H:i:s') > $deadline->proposed_due_at,
                             'may_have_started' => $row->starts_on === null || $row->starts_on <= $today,
                         ]) : null,
                     'decision_disabled_reason' => $page === $inbox && $row->leave_type === 'AL'
