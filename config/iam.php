@@ -249,7 +249,7 @@ return [
                 'permission' => 'hr.employees.view', 'editable' => false,
             ],
             'employees.promotions.index' => [
-                'label' => 'Pengurusan Perubahan', 'href' => '/employees/promotions', 'icon' => 'users',
+                'label' => 'Urusan Perkhidmatan', 'href' => '/employees/promotions', 'icon' => 'users',
                 'permission' => 'hr.assignments.manage', 'editable' => false,
             ],
             'organization.references.index' => [
