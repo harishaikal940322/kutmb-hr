@@ -8,6 +8,7 @@ import CalendarCancellationForm from './CalendarCancellationForm.vue';
 import CalendarDayEditForm from './CalendarDayEditForm.vue';
 import CalendarDayForm from './CalendarDayForm.vue';
 import CalendarSimulationForm from './CalendarSimulationForm.vue';
+import CalendarImpactPanel from './CalendarImpactPanel.vue';
 type Version = {
     id: number; label: string; effective_from: string; effective_to: string | null;
     confirmed_at: string | null; confirmed_by: number | null; overlapping_ids: number[];
@@ -18,11 +19,27 @@ type Day = {
     original_day_id: number | null; cancelled_at: string | null; cancelled_by: number | null;
 };
 type History = { id: number; calendar_day_id: number; previous_date: string; previous_name: string; created_at: string };
-const props = defineProps<{ access: AnnualAccess; versions: Version[]; days: Day[]; history: History[]; canSimulate: boolean }>();
+const props = defineProps<{ access: AnnualAccess; versions: Version[]; days: Day[]; history: History[]; canSimulate: boolean; canViewImpact: boolean; selectedVersionId: number | null }>();
 const form = useForm({ label: '', effective_from: '', effective_to: '' });
 const showCreate = ref(!props.versions.length);
-const selectedId = ref<number | null>(props.versions[0]?.id ?? null);
-const tabs = [{id:'days',label:'Tarikh cuti'},{id:'confirmation',label:'Pengesahan & status'},{id:'history',label:'Sejarah perubahan'}] as const;
+const selectedId = ref<number | null>(props.versions.find(v => v.id === props.selectedVersionId)?.id ?? props.versions[0]?.id ?? null);
+const amendment = useForm({});
+const amendmentReason = computed(() => {
+    const v = selected.value;
+    if (!v || !confirmed(v) || cancelled(v) || !v.effective_to) return 'Pilih versi disahkan dengan tempoh lengkap.';
+    if (props.versions.some(other => other.id !== v.id && other.effective_from === v.effective_from && other.effective_to === v.effective_to && !confirmed(other) && !cancelled(other))) return 'Draf aktif untuk tempoh ini sudah wujud.';
+    return '';
+});
+function createAmendment() {
+    if (!selected.value || amendmentReason.value || amendment.processing) return;
+    amendment.post(`/leave/calendar-drafts/${selected.value.id}/amendment`, {
+        preserveScroll: true, errorBag: 'calendar-amendment',
+        onSuccess: () => {
+            if (props.selectedVersionId) selectVersion(props.selectedVersionId);
+        },
+    });
+}
+const tabs = [{id:'days',label:'Tarikh cuti'},{id:'impact',label:'Semakan impak'},{id:'confirmation',label:'Pengesahan & status'},{id:'history',label:'Sejarah perubahan'}] as const;
 const tab = ref<(typeof tabs)[number]['id']>('days');
 const selectedDayId = ref<number | null>(null);
 const showAdd = ref(false);
@@ -163,7 +180,7 @@ function submit() {
                     </div>
                     <p v-if="selected.overlapping_ids.length" class="rounded-lg border border-border bg-muted/30 p-2 text-sm text-muted-foreground">Tempoh bertindih dengan {{ selected.overlapping_ids.length }} versi lain. Semak sebelum pengesahan.</p>
                     <nav class="flex flex-wrap gap-1 border-b border-border" aria-label="Butiran versi kalendar">
-                        <button v-for="item in tabs" :key="item.id" type="button" class="min-h-10 border-b-2 px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring" :class="tab===item.id?'border-primary text-primary':'border-transparent text-muted-foreground hover:text-foreground'" :aria-current="tab===item.id?'page':undefined" @click="tab=item.id">{{ item.label }}</button>
+                        <button v-for="item in tabs.filter(item => item.id !== 'impact' || canViewImpact)" :key="item.id" type="button" class="min-h-10 border-b-2 px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring" :class="tab===item.id?'border-primary text-primary':'border-transparent text-muted-foreground hover:text-foreground'" :aria-current="tab===item.id?'page':undefined" @click="tab=item.id">{{ item.label }}</button>
                     </nav>
                     <div v-show="tab==='days'" class="space-y-3">
                         <div class="flex flex-wrap gap-x-5 gap-y-1 text-sm"><span>Cuti umum <strong>{{ activeHolidays }}</strong></span><span>Cuti gantian <strong>{{ activeReplacements }}</strong></span><span class="text-muted-foreground">Dibatalkan <strong>{{ cancelledDays }}</strong></span></div>
@@ -200,12 +217,20 @@ function submit() {
                             <template v-else><button type="button" :class="secondary" disabled>{{ cancelled(selectedDay)?'Pulihkan tarikh':'Batalkan tarikh' }}</button><p class="text-xs text-muted-foreground">{{ cancellationReason(selectedDay) }}</p></template>
                         </section>
                     </div>
+                    <CalendarImpactPanel v-if="canViewImpact && tab==='impact'" :key="selected.id" :version-id="selected.id" />
                     <div v-show="tab==='confirmation'" class="space-y-3">
                         <h3 class="font-semibold">Semak dan sahkan versi</h3>
                         <ol class="space-y-2 rounded-lg border border-border p-3 text-sm">
                             <li>1. Versi draf direkodkan.</li><li>2. Semak semua cuti umum dan pautan cuti gantian.</li><li>3. {{ confirmed(selected)?'Pengesahan simulasi direkodkan; versi terkunci.':'Sahkan kelengkapan data dan jalankan pengesahan simulasi.' }}</li>
                         </ol>
                         <p v-if="selected.confirmed_at" class="text-sm text-muted-foreground">Disahkan: {{ selected.confirmed_at }} · ID pegawai {{ selected.confirmed_by }}</p>
+                        <div v-if="confirmed(selected)" class="space-y-2 rounded-lg border border-border p-3">
+                            <h4 class="font-semibold">Pinda kalendar disahkan</h4>
+                            <p class="text-xs text-muted-foreground">Cipta salinan draf untuk menyunting tarikh. Versi asal dan semua rekod cuti kekal tanpa perubahan.</p>
+                            <button type="button" :class="primary" :disabled="!!amendmentReason || amendment.processing" @click="createAmendment">{{ amendment.processing ? 'Mencipta…' : 'Cipta draf pindaan' }}</button>
+                            <p v-if="amendmentReason" class="text-xs text-muted-foreground">{{ amendmentReason }}</p>
+                            <p v-for="error in amendment.errors" :key="error" class="text-xs text-destructive" role="alert">{{ error }}</p>
+                        </div>
                         <CalendarSimulationForm v-if="!confirmReason" :version-id="selected.id" />
                         <template v-else><button :class="primary" type="button" disabled>Sahkan untuk simulasi</button><p class="text-xs text-muted-foreground">{{ confirmReason }}</p></template>
                         <div class="border-t border-border pt-3">

@@ -213,6 +213,8 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:lea
     ->prefix('leave/calendar-drafts')->name('leave.calendar.drafts.')->group(function (): void {
         Route::get('/', [LeaveCalendarDraftController::class, 'index'])->name('index');
         Route::post('/', [LeaveCalendarDraftController::class, 'storeVersion'])->name('store');
+        Route::post('/{versionId}/amendment', [LeaveCalendarDraftController::class, 'createAmendment'])->whereNumber('versionId')->name('amendment');
+        Route::get('/{versionId}/impact', [LeaveCalendarDraftController::class, 'impact'])->middleware('permission:leave.reports.view')->whereNumber('versionId')->name('impact');
         Route::patch('/{versionId}/cancellation', [LeaveCalendarDraftController::class, 'setVersionCancellation'])->whereNumber('versionId')->name('cancellation');
         Route::post('/{versionId}/simulate-confirmation', [LeaveCalendarDraftController::class, 'confirmSimulation'])->whereNumber('versionId')->name('simulate-confirmation');
         Route::post('/{versionId}/days', [LeaveCalendarDraftController::class, 'storeDay'])->whereNumber('versionId')->name('days.store');

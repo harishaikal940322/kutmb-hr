@@ -6,6 +6,7 @@ use App\Models\AuditEvent;
 use App\Services\Leave\ConfirmedVersionLookup;
 use App\Services\Leave\VersionPeriodOverlap;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,8 +25,77 @@ class LeaveCalendarDraftController extends Controller
             'versions' => $overlap->annotate(DB::table('leave_calendar_versions')->orderByDesc('effective_from')->orderByDesc('id')->get(['id', 'label', 'effective_from', 'effective_to', 'confirmed_at', 'confirmed_by', 'cancelled_at', 'cancelled_by'])),
             'days' => DB::table('leave_calendar_days')->orderBy('date')->get(['id', 'calendar_version_id', 'date', 'name', 'kind', 'original_day_id', 'cancelled_at', 'cancelled_by']),
             'canSimulate' => $request->user()->can('leave.policy.manage'),
+            'canViewImpact' => $request->user()->can('leave.reports.view'),
+            'selectedVersionId' => $request->integer('version') ?: null,
             'history' => DB::table('leave_calendar_day_history')->orderByDesc('id')->get(['id', 'calendar_day_id', 'previous_date', 'previous_name', 'created_at']),
         ]);
+    }
+
+    /** Copy a confirmed baseline without altering it or activating the amendment. */
+    public function createAmendment(Request $request, int $versionId): RedirectResponse
+    {
+        $newId = DB::transaction(function () use ($request, $versionId): int {
+            $source = DB::table('leave_calendar_versions')->where('id', $versionId)->lockForUpdate()->first();
+            abort_if($source === null, 404);
+            if ($source->confirmed_at === null || $source->confirmed_by === null || $source->cancelled_at !== null
+                || $source->cancelled_by !== null || $source->effective_to === null) {
+                throw ValidationException::withMessages(['amendment' => 'Pilih versi disahkan dengan tempoh lengkap.']);
+            }
+            // Avoid duplicate active amendment drafts for this exact period.
+            if (DB::table('leave_calendar_versions')->where('effective_from', $source->effective_from)
+                ->where('effective_to', $source->effective_to)->whereNull('confirmed_at')->whereNull('confirmed_by')
+                ->whereNull('cancelled_at')->whereNull('cancelled_by')->exists()) {
+                throw ValidationException::withMessages(['amendment' => 'Draf aktif untuk tempoh ini sudah wujud. Gunakan draf tersebut.']);
+            }
+            $days = DB::table('leave_calendar_days')->where('calendar_version_id', $versionId)
+                ->orderBy('id')->get();
+            $id = DB::table('leave_calendar_versions')->insertGetId([
+                'label' => mb_substr('Pindaan · '.$source->label, 0, 255),
+                'effective_from' => $source->effective_from, 'effective_to' => $source->effective_to,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $map = [];
+            foreach (['holiday', 'replacement'] as $kind) {
+                foreach ($days as $day) {
+                    if ($day->kind !== $kind) {
+                        continue;
+                    }
+                    if (($day->cancelled_at === null) !== ($day->cancelled_by === null)) {
+                        throw ValidationException::withMessages(['amendment' => 'Status tarikh asal tidak konsisten.']);
+                    }
+                    if ($day->cancelled_at !== null) {
+                        continue;
+                    }
+                    $original = $kind === 'replacement' ? ($map[(int) $day->original_day_id] ?? null) : null;
+                    if (($kind === 'replacement' && $original === null) || ($kind === 'holiday' && $day->original_day_id !== null)) {
+                        throw ValidationException::withMessages(['amendment' => 'Pautan cuti gantian asal tidak konsisten.']);
+                    }
+                    $map[(int) $day->id] = DB::table('leave_calendar_days')->insertGetId([
+                        'calendar_version_id' => $id, 'date' => $day->date, 'name' => $day->name,
+                        'kind' => $kind, 'original_day_id' => $original, 'created_at' => now(), 'updated_at' => now(),
+                    ]);
+                }
+            }
+            AuditEvent::query()->create([
+                'occurred_at' => now(), 'actor_id' => $request->user()->getKey(),
+                'action_code' => 'leave.calendar.amendment_drafted', 'target_ref' => 'calendar_version:'.$id,
+                'outcome' => 'SUCCESS', 'metadata' => ['source_calendar_version_id' => $versionId],
+            ]);
+
+            return $id;
+        }, 3);
+
+        return to_route('leave.calendar.drafts.index', ['version' => $newId])->with('success', 'Draf pindaan dicipta. Kalendar asal kekal berkuat kuasa.');
+    }
+
+    public function impact(Request $request, int $versionId, \App\Services\Leave\CalendarImpactPreview $preview): JsonResponse
+    {
+        abort_unless($request->user()->status === 'ACTIVE' && $request->user()->can('leave.calendar.manage'), 403);
+        // Calendar administration alone does not authorize reading individual staff requests.
+        abort_unless($request->user()->can('leave.reports.view'), 403);
+        $data = $request->validate(['page' => ['sometimes', 'integer', 'min:1']]);
+
+        return response()->json($preview->forDraft($versionId, (int) ($data['page'] ?? 1)), headers: ['Cache-Control' => 'private, no-store']);
     }
 
     public function storeVersion(Request $request): RedirectResponse

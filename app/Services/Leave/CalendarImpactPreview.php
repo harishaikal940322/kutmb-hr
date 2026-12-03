@@ -1,0 +1,118 @@
+<?php
+
+namespace App\Services\Leave;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+/** Read-only CT-DEC-010 planning evidence; never a balance or activation authorization. */
+class CalendarImpactPreview
+{
+    public function forDraft(int $versionId, int $page): array
+    {
+        abort_unless(app()->environment(['local', 'testing']), 403);
+        abort_unless(Schema::hasTable('leave_calendar_usage_snapshots') && Schema::hasTable('leave_employee_history_markers'), 503);
+
+        return DB::transaction(function () use ($versionId, $page): array {
+            $draft = DB::table('leave_calendar_versions')->where('id', $versionId)->first();
+            abort_if($draft === null, 404);
+            $empty = ['baseline' => null, 'added' => [], 'removed' => [], 'rows' => [], 'total' => 0, 'page' => 1, 'guard_count' => 0, 'reason' => null];
+            if ($draft->confirmed_at !== null || $draft->confirmed_by !== null || $draft->cancelled_at !== null
+                || $draft->cancelled_by !== null || $draft->effective_to === null || $draft->effective_to < $draft->effective_from) {
+                return [...$empty, 'reason' => 'Pilih draf aktif dengan tempoh mula dan tamat yang sah.'];
+            }
+            // One exact-period baseline only. Never silently infer missing calendar coverage.
+            $baselines = DB::table('leave_calendar_versions')->where('id', '<>', $versionId)
+                ->where('effective_from', '<=', $draft->effective_to)
+                ->where(fn ($query) => $query->whereNull('effective_to')->orWhere('effective_to', '>=', $draft->effective_from))
+                ->whereNotNull('confirmed_at')->get();
+            if ($baselines->count() !== 1) {
+                return [...$empty, 'reason' => 'Perbandingan pindaan memerlukan tepat satu kalendar asal disahkan. Versi baharu atau liputan bercampur tidak boleh dibandingkan dalam skop ini.'];
+            }
+            $base = $baselines->first();
+            if ($base->confirmed_by === null || $base->cancelled_at !== null || $base->cancelled_by !== null
+                || $base->effective_from !== $draft->effective_from || $base->effective_to !== $draft->effective_to) {
+                return [...$empty, 'reason' => 'Tempoh atau status kalendar asal tidak sepadan. Semakan HR diperlukan.'];
+            }
+            $dates = function ($version): ?array {
+                $all = DB::table('leave_calendar_days')->where('calendar_version_id', $version->id)->get();
+                if ($all->contains(fn ($day) => ($day->cancelled_at === null) !== ($day->cancelled_by === null))) {
+                    return null;
+                }
+                $active = $all->whereNull('cancelled_at')->keyBy('id');
+                foreach ($active as $day) {
+                    $original = $active->get($day->original_day_id);
+                    if ($day->date < $version->effective_from || $day->date > $version->effective_to
+                        || ! in_array($day->kind, ['holiday', 'replacement'], true)
+                        || ($day->kind === 'holiday' && $day->original_day_id !== null)
+                        || ($day->kind === 'replacement' && ($original === null || $original->kind !== 'holiday' || $original->date === $day->date))) {
+                        return null;
+                    }
+                }
+                return $active->pluck('date')->unique()->sort()->values()->all();
+            };
+            $old = $dates($base);
+            $new = $dates($draft);
+            if ($old === null || $new === null) {
+                return [...$empty, 'reason' => 'Data tarikh atau pautan cuti gantian tidak konsisten. Betulkan draf terlebih dahulu.'];
+            }
+            $added = array_values(array_diff($new, $old));
+            $removed = array_values(array_diff($old, $new));
+            $changed = [...$added, ...$removed];
+            $guardCount = DB::table('leave_calendar_usage_snapshots as snapshot')
+                ->join('leave_employee_history_markers as marker', 'marker.id', '=', 'snapshot.history_marker_id')
+                ->leftJoin('leave_requests as request', 'request.request_key', '=', 'marker.request_key')
+                ->whereBetween('snapshot.leave_date', [$draft->effective_from, $draft->effective_to])
+                ->where(fn ($query) => $query->whereNull('request.id')->orWhereNotIn('request.status', ['REJECTED', 'CANCELLED']))
+                ->distinct()->count('marker.request_key');
+            $result = [...$empty, 'baseline' => ['id' => (int) $base->id, 'label' => $base->label],
+                'added' => $added, 'removed' => $removed, 'guard_count' => $guardCount];
+            if ($changed === []) {
+                return $result;
+            }
+            $ranges = DB::table('leave_request_days')->groupBy('revision_id')
+                ->select('revision_id')->selectRaw('MIN(leave_date) AS starts_on, MAX(leave_date) AS ends_on');
+            $candidates = DB::table('leave_requests as request')
+                ->join('leave_request_revisions as revision', fn ($join) => $join
+                    ->on('revision.request_id', '=', 'request.id')->on('revision.revision', '=', 'request.current_revision'))
+                ->joinSub($ranges, 'period', fn ($join) => $join->on('period.revision_id', '=', 'revision.id'))
+                ->whereIn('request.leave_type', ['AL', 'EL'])
+                ->where(function ($query) use ($changed): void {
+                    foreach ($changed as $date) {
+                        $query->orWhere(fn ($range) => $range->where('period.starts_on', '<=', $date)->where('period.ends_on', '>=', $date));
+                    }
+                })
+                ->orderBy('request.id')
+                ->select(['request.id', 'request.request_key', 'request.status', 'request.leave_type',
+                    'revision.id as revision_id', 'revision.requested_units', 'period.starts_on', 'period.ends_on']);
+            $total = (clone $candidates)->count();
+            $page = min($page, max(1, (int) ceil($total / 10)));
+            $records = $candidates->forPage($page, 10)->get();
+            $slots = DB::table('leave_request_days')->whereIn('revision_id', $records->pluck('revision_id'))
+                ->whereIn('leave_date', $added)->get(['revision_id', 'leave_date', 'session_code'])->groupBy('revision_id');
+            $rows = $records->map(function ($row) use ($slots, $removed): array {
+                $newHolidaySlots = $slots->get($row->revision_id, collect())->count();
+                $removedWithin = array_values(array_filter($removed, fn ($date) => $date >= $row->starts_on && $date <= $row->ends_on));
+                $action = match (true) {
+                    in_array($row->status, ['REJECTED', 'CANCELLED'], true) => 'history',
+                    $row->status === 'WAITING_CANCELLATION' => 'defer',
+                    $row->leave_type === 'EL' => 'hr_review',
+                    $row->status === 'DRAFT' => 'recalculate_draft',
+                    $row->status === 'APPROVED' => 'hr_review',
+                    in_array($row->status, ['WAITING_UNIT_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_FINAL', 'WAITING_SECRETARY_FINAL'], true) => 'recalculate_pending',
+                    default => 'hr_review',
+                };
+                // Gross recorded units, not refundable units: partial cancellations and
+                // original omitted boundary dates require authoritative follow-up.
+                return [
+                    'key' => $row->request_key, 'status' => $row->status, 'type' => $row->leave_type,
+                    'start' => $row->starts_on, 'end' => $row->ends_on,
+                    'recorded_units' => (int) $row->requested_units, 'new_holiday_units' => $newHolidaySlots,
+                    'removed_dates' => $removedWithin, 'action' => $action,
+                ];
+            })->all();
+
+            return [...$result, 'rows' => $rows, 'total' => $total, 'page' => $page];
+        });
+    }
+}
