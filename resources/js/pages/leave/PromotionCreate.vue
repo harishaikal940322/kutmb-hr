@@ -6,7 +6,7 @@ import type { AnnualAccess } from './AnnualLeaveNavigation.vue';
 import { back, button, date, field, input, muted, promotionPath, type Employee, type Employment, type Page } from './promotionDisplay';
 import PromotionWorkspace from './PromotionWorkspace.vue';
 
-const props = defineProps<{ access: AnnualAccess; employee: Employee | null; employees: Page<Employee> | null; options: Employment[]; q: string; year: number }>();
+const props = defineProps<{ access: AnnualAccess; employee: Employee | null; employees: Page<Employee> | null; options: Employment[]; q: string; year: number; canEmployment: boolean }>();
 defineOptions({ layout: { breadcrumbs: [{ title: 'Cuti Tahunan', href: '/leave/annual' }, { title: 'Pelarasan Kenaikan Pangkat', href: promotionPath }] } });
 
 const path = promotionPath + '/create';
@@ -16,7 +16,7 @@ const selected = ref(props.options.length === 1 ? props.options[0].effective_on 
 const form = useForm({ employee: props.employee?.id, effective_on: '' });
 const employment = computed(() => props.options.find((option) => option.effective_on === selected.value));
 const effective = computed(() => employment.value?.effective_on ?? form.effective_on);
-const reason = computed(() => form.processing ? 'Rekod sedang disimpan.' : !selected.value ? 'Pilih rekod pekerjaan atau draf cadangan.' : !effective.value ? 'Masukkan tarikh cadangan.' : '');
+const reason = computed(() => form.processing ? 'Rekod sedang disimpan.' : !selected.value ? 'Pilih rekod pekerjaan yang telah direkodkan.' : !effective.value ? 'Tarikh kuat kuasa diperlukan.' : '');
 
 function find(page = 1, q = search.value) {
     router.get(path, { q: q || undefined, page }, { preserveScroll: true, preserveState: true,
@@ -33,7 +33,8 @@ function save() {
         <header>
             <Link :href="promotionPath" :class="back">Kembali ke senarai kes</Link>
             <h1 class="text-2xl font-semibold tracking-tight">Cipta kes pelarasan kenaikan pangkat</h1>
-            <p class="mt-1 text-sm text-muted-foreground">Kes ini merekodkan urusan cuti. Pengesahan kenaikan pangkat kekal dalam urusan pekerjaan HR.</p>
+            <p class="mt-1 text-sm text-muted-foreground">Pautkan rekod pekerjaan sedia ada. Untuk kenaikan pangkat baharu, mulakan melalui Pengurusan Perubahan dalam modul Pekerja.</p>
+            <Link v-if="canEmployment" href="/employees/promotions/create" :class="back">Rekod kenaikan pangkat baharu</Link>
         </header>
 
         <template v-if="employees">
@@ -68,17 +69,15 @@ function save() {
                 <select v-model="selected" :class="input">
                     <option value="" disabled>Pilih sumber</option>
                     <option v-for="option in options" :key="option.assignment_id" :value="option.effective_on">Rekod sedia ada · {{ date(option.effective_on) }} · {{ option.old_category }} → {{ option.new_category }}</option>
-                    <option value="proposal">Draf cadangan · rekod HR belum dipaut</option>
+
                 </select>
             </label>
             <dl v-if="employment" class="grid gap-3 rounded-md bg-muted/50 p-3 text-sm sm:grid-cols-2">
                 <div><dt class="font-medium">Jawatan / kategori asal</dt><dd :class="muted">{{ employment.old_position ?? 'Jawatan tidak direkod' }} / {{ employment.old_category }}</dd></div>
                 <div><dt class="font-medium">Jawatan / kategori baharu</dt><dd :class="muted">{{ employment.new_position ?? 'Jawatan tidak direkod' }} / {{ employment.new_category }}</dd></div>
             </dl>
-            <label v-if="selected === 'proposal'" :class="[field, 'max-w-xs']">
-                <span>Tarikh kuat kuasa cadangan</span>
-                <input v-model="form.effective_on" type="date" :min="year + '-01-01'" :max="year + '-12-31'" :class="input" />
-            </label>
+            <p v-if="!options.length" :class="muted">Tiada rekod pertukaran kategori yang sepadan. Rekodkan kenaikan pangkat dalam modul Pekerja dahulu.</p>
+            <Link v-if="!options.length && canEmployment" :href="'/employees/promotions/create?employee=' + employee.id" :class="back">Mulakan kes pekerjaan untuk pekerja ini</Link>
             <p :class="muted">Pengurus HR menyemak rujukan pengesahan dan memautkan rekod pekerjaan selepas kes dibuka.</p>
             <p v-for="(error, key) in form.errors" :key="key" role="alert" class="text-sm text-destructive">{{ error }}</p>
             <button :class="button" :disabled="!!reason" :aria-describedby="reason ? 'record-reason' : undefined" type="submit">Simpan draf kes</button>
