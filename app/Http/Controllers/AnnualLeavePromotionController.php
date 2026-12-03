@@ -53,6 +53,7 @@ class AnnualLeavePromotionController extends Controller
             'access' => $access, 'cases' => $cases, 'filters' => $filters,
             'today' => now('Asia/Kuala_Lumpur')->toDateString(),
             'canRecord' => $request->user()->can(PromotionCaseService::PERMISSIONS['record']),
+            'canEmployment' => $request->user()->can('hr.employees.view') && $request->user()->can('hr.assignments.manage'),
         ]);
     }
 
@@ -84,6 +85,7 @@ class AnnualLeavePromotionController extends Controller
         return Inertia::render('leave/PromotionCreate', [
             'access' => $access, 'employees' => $employees, 'employee' => $selected,
             'options' => $options, 'q' => $q, 'year' => $year,
+            'canEmployment' => $request->user()->can('hr.employees.view') && $request->user()->can('hr.assignments.manage'),
         ]);
     }
 
@@ -128,6 +130,8 @@ class AnnualLeavePromotionController extends Controller
                 'record' => ['actor' => $names[$case->created_by], 'at' => $case->created_at],
                 'employment' => $case->employment === null ? $service->employment($employee, $case->effective_on)
                     : json_decode($case->employment, true, flags: JSON_THROW_ON_ERROR),
+                'employment_reference' => DB::table('employee_promotion_cases')->where('employee_id', $case->employee_id)
+                    ->where('effective_on', $case->effective_on)->whereNotNull('confirmed_at')->value('reference'),
                 'validation' => $case->validated_at === null ? null : [
                     'actor' => $names[$case->validated_by], 'at' => $case->validated_at, 'reference' => $case->evidence_reference,
                 ],
