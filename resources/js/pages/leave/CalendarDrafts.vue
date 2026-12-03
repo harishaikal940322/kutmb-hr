@@ -22,7 +22,8 @@ const props = defineProps<{ access: AnnualAccess; versions: Version[]; days: Day
 const form = useForm({ label: '', effective_from: '', effective_to: '' });
 const showCreate = ref(!props.versions.length);
 const selectedId = ref<number | null>(props.versions[0]?.id ?? null);
-const tab = ref<'days' | 'confirmation' | 'history'>('days');
+const tabs = [{id:'days',label:'Tarikh cuti'},{id:'confirmation',label:'Pengesahan & status'},{id:'history',label:'Sejarah perubahan'}] as const;
+const tab = ref<(typeof tabs)[number]['id']>('days');
 const selectedDayId = ref<number | null>(null);
 const showAdd = ref(false);
 const versionPage = ref(1);
@@ -162,7 +163,7 @@ function submit() {
                     </div>
                     <p v-if="selected.overlapping_ids.length" class="rounded-lg border border-border bg-muted/30 p-2 text-sm text-muted-foreground">Tempoh bertindih dengan {{ selected.overlapping_ids.length }} versi lain. Semak sebelum pengesahan.</p>
                     <nav class="flex flex-wrap gap-1 border-b border-border" aria-label="Butiran versi kalendar">
-                        <button v-for="item in [{id:'days',label:'Tarikh cuti'},{id:'confirmation',label:'Pengesahan & status'},{id:'history',label:'Sejarah perubahan'}] as const" :key="item.id" type="button" class="min-h-10 border-b-2 px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring" :class="tab===item.id?'border-primary text-primary':'border-transparent text-muted-foreground hover:text-foreground'" :aria-current="tab===item.id?'page':undefined" @click="tab=item.id">{{ item.label }}</button>
+                        <button v-for="item in tabs" :key="item.id" type="button" class="min-h-10 border-b-2 px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring" :class="tab===item.id?'border-primary text-primary':'border-transparent text-muted-foreground hover:text-foreground'" :aria-current="tab===item.id?'page':undefined" @click="tab=item.id">{{ item.label }}</button>
                     </nav>
                     <div v-show="tab==='days'" class="space-y-3">
                         <div class="flex flex-wrap gap-x-5 gap-y-1 text-sm"><span>Cuti umum <strong>{{ activeHolidays }}</strong></span><span>Cuti gantian <strong>{{ activeReplacements }}</strong></span><span class="text-muted-foreground">Dibatalkan <strong>{{ cancelledDays }}</strong></span></div>
