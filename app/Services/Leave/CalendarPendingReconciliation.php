@@ -1,0 +1,150 @@
+<?php
+
+namespace App\Services\Leave;
+
+use App\Models\AuditEvent;
+use DateTimeImmutable;
+use DateInterval;
+use DomainException;
+use Illuminate\Support\Facades\DB;
+use stdClass;
+
+/** First-stage, future, current-year AL only. All replacements are atomic with calendar activation. */
+class CalendarPendingReconciliation
+{
+    private const PENDING = ['WAITING_UNIT_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_FINAL', 'WAITING_SECRETARY_FINAL'];
+
+    public function plan(stdClass $draft, bool $changed): array
+    {
+        $empty = ['plans' => [], 'reason' => null];
+        if (! $changed) {
+            return $empty;
+        }
+        $today = now('Asia/Kuala_Lumpur')->toDateString();
+        $year = substr($today, 0, 4);
+        $active = DB::table('leave_requests as r')
+            ->leftJoin('leave_request_revisions as rev', fn ($join) => $join->on('rev.request_id', '=', 'r.id')->on('rev.revision', '=', 'r.current_revision'))
+            ->leftJoin('leave_request_range_intents as intent', 'intent.revision_id', '=', 'rev.id')
+            ->whereNotIn('r.status', ['REJECTED', 'CANCELLED']);
+        if ((clone $active)->whereNull('intent.revision_id')->exists()) {
+            return [...$empty, 'reason' => 'Rekod aktif tanpa julat asal memerlukan semakan HR.'];
+        }
+        $rows = (clone $active)->where('intent.starts_on', '<=', $draft->effective_to)->where('intent.ends_on', '>=', $draft->effective_from)
+            ->orderBy('r.id')->get(['r.id', 'r.request_key', 'r.status', 'r.leave_type', 'r.current_step_order', 'r.attendance_review_required',
+                'r.employee_id', 'r.requester_user_id', 'rev.id as revision_id', 'rev.revision', 'rev.reservation_id',
+                'rev.reason', 'rev.is_short_notice_emergency', 'rev.notice_working_days_min', 'rev.notice_working_days_max',
+                'intent.starts_on', 'intent.ends_on', 'intent.session_mode']);
+        $historicalKeys = DB::table('leave_calendar_usage_snapshots as snapshot')
+            ->join('leave_employee_history_markers as marker', 'marker.id', '=', 'snapshot.history_marker_id')
+            ->leftJoin('leave_requests as r', 'r.request_key', '=', 'marker.request_key')
+            ->whereBetween('snapshot.leave_date', [$draft->effective_from, $draft->effective_to])
+            ->where(fn ($q) => $q->whereNull('r.id')->orWhereNotIn('r.status', ['REJECTED', 'CANCELLED']))
+            ->distinct()->pluck('marker.request_key');
+        if ($historicalKeys->diff($rows->pluck('request_key'))->isNotEmpty()) {
+            return [...$empty, 'reason' => 'Sejarah penggunaan kalendar tidak sepadan dengan permohonan aktif.'];
+        }
+        $holidays = DB::table('leave_calendar_days')->where('calendar_version_id', $draft->id)->whereNull('cancelled_at')->whereNull('cancelled_by')->pluck('date')->all();
+        $plans = [];
+        foreach ($rows as $row) {
+            if ($row->leave_type !== 'AL' || ! in_array($row->status, self::PENDING, true)
+                || (int) $row->current_step_order !== 1 || (bool) $row->attendance_review_required || (int) $row->revision !== 1
+                || $row->starts_on <= $today || $row->starts_on < $draft->effective_from || $row->ends_on > $draft->effective_to
+                || substr($row->starts_on, 0, 4) !== $year || substr($row->ends_on, 0, 4) !== $year
+                || DB::table('leave_workflow_actions')->where('revision_id', $row->revision_id)->exists()) {
+                return [...$empty, 'reason' => 'Permohonan melibatkan kelulusan terdahulu, penggunaan sebenar, EL atau julat luar skop. Semakan HR diperlukan.'];
+            }
+            if ((int) $row->requester_user_id === (int) auth()->id()) {
+                return [...$empty, 'reason' => 'Pindaan tidak boleh merekonsiliasi permohonan sendiri.'];
+            }
+            $reservation = DB::table('leave_reservations')->where('id', $row->reservation_id)->where('status', 'ACTIVE')->first();
+            if ($reservation === null || (int) $reservation->employee_id !== (int) $row->employee_id
+                || $reservation->request_key !== $row->request_key || (int) $reservation->revision !== (int) $row->revision
+                || (string) $reservation->leave_year !== $year) {
+                return [...$empty, 'reason' => 'Reservation aktif tidak konsisten.'];
+            }
+            $old = DB::table('leave_request_days')->where('revision_id', $row->revision_id)->orderBy('leave_date')->orderBy('session_code')
+                ->get(['leave_date', 'session_code'])->map(fn ($slot): array => ['date' => $slot->leave_date, 'session' => $slot->session_code])->all();
+            $new = [];
+            try {
+                $end = new DateTimeImmutable($row->ends_on);
+                for ($date = new DateTimeImmutable($row->starts_on); $date <= $end; $date = $date->add(new DateInterval('P1D'))) {
+                    $value = $date->format('Y-m-d');
+                    $schedule = app(ConfirmedVersionLookup::class)->workingScheduleFor($value);
+                    if (in_array($value, $holidays, true) || ! in_array((int) $date->format('N'), $schedule->working_weekdays, true)) {
+                        continue;
+                    }
+                    foreach ($row->session_mode === 'FULL' ? ['AM', 'PM'] : [$row->session_mode] as $session) {
+                        $new[] = ['date' => $value, 'session' => $session];
+                    }
+                }
+            } catch (\RuntimeException) {
+                return [...$empty, 'reason' => 'Jadual bekerja tidak lengkap.'];
+            }
+            if ($new === [] || count($old) !== (int) $reservation->requested_units) {
+                return [...$empty, 'reason' => 'Pindaan menghasilkan sifar sesi atau rekod asal tidak lengkap. Semakan HR diperlukan.'];
+            }
+            $plans[] = ['request' => (array) $row, 'annual_id' => (int) $reservation->annual_account_id,
+                'tabung_id' => (int) $reservation->tabung_account_id, 'old' => $old, 'new' => $new];
+        }
+        return ['plans' => $plans, 'reason' => null];
+    }
+
+    public function apply(int $versionId, int $actorId, array $plans): void
+    {
+        if (DB::transactionLevel() < 1 || (int) auth()->id() !== $actorId) {
+            throw new DomainException('Calendar activation transaction and authenticated actor are required.');
+        }
+        $balance = app(LeaveBalanceTransactionService::class);
+        foreach ($plans as $plan) {
+            if ($plan['old'] === $plan['new']) {
+                continue;
+            }
+            $r = $plan['request'];
+            DB::table('employees')->where('id', $r['employee_id'])->lockForUpdate()->first();
+            $request = DB::table('leave_requests')->where('id', $r['id'])->lockForUpdate()->first();
+            if ($request === null || $request->status !== $r['status'] || (int) $request->current_revision !== (int) $r['revision']
+                || (int) $request->current_step_order !== 1 || (bool) $request->attendance_review_required
+                || DB::table('leave_workflow_actions')->where('revision_id', $r['revision_id'])->exists()) {
+                throw new DomainException('Permohonan berubah semasa rekonsiliasi. Muat semula pratonton.');
+            }
+            $route = app(LeaveApprovalAssignmentResolver::class)->resolveForEmployee((int) $r['requester_user_id'], (int) $r['employee_id'], count($plan['new']), $plan['new']);
+            $caseId = DB::table('leave_calendar_pending_cases')->insertGetId([
+                'calendar_version_id' => $versionId, 'request_id' => $r['id'], 'old_revision_id' => $r['revision_id'],
+                'old_reservation_id' => $r['reservation_id'], 'actor_id' => $actorId,
+                'annual_account_id' => $plan['annual_id'], 'tabung_account_id' => $plan['tabung_id'],
+                'new_slots_hash' => hash('sha256', json_encode($plan['new'], JSON_THROW_ON_ERROR)),
+                'new_units' => count($plan['new']), 'created_at' => now(),
+            ]);
+            $key = 'calendar:'.$caseId;
+            $balance->release($actorId, (int) $r['reservation_id'], 'CALENDAR_RECONCILIATION', $key.':release', null, false, $caseId);
+            $number = (int) $r['revision'] + 1;
+            $reservation = $balance->reserve($actorId, $r['request_key'], $number, $plan['annual_id'], $plan['tabung_id'], $plan['new'], $key.':reserve', null, $caseId);
+            $revisionId = DB::table('leave_request_revisions')->insertGetId([
+                'request_id' => $r['id'], 'revision' => $number, 'leave_year' => (int) substr($r['starts_on'], 0, 4),
+                'requested_units' => count($plan['new']), 'reason' => $r['reason'], 'reservation_id' => $reservation['reservation_id'],
+                'created_by' => $actorId, 'created_at' => now(), 'is_short_notice_emergency' => $r['is_short_notice_emergency'],
+                'notice_working_days_min' => $r['notice_working_days_min'], 'notice_working_days_max' => $r['notice_working_days_max'],
+            ]);
+            DB::table('leave_request_range_intents')->insert([
+                'revision_id' => $revisionId, 'starts_on' => $r['starts_on'], 'ends_on' => $r['ends_on'],
+                'session_mode' => $r['session_mode'], 'created_at' => now(),
+            ]);
+            DB::table('leave_request_days')->insert(array_map(fn ($slot) => [
+                'revision_id' => $revisionId, 'leave_date' => $slot['date'], 'session_code' => $slot['session'], 'created_at' => now(),
+            ], $plan['new']));
+            DB::table('leave_approval_steps')->insert(array_map(fn ($step) => ['revision_id' => $revisionId, ...$step, 'created_at' => now()], $route));
+            DB::table('leave_calendar_pending_results')->insert([
+                'case_id' => $caseId, 'new_revision_id' => $revisionId, 'created_at' => now(),
+            ]);
+            DB::table('leave_requests')->where('id', $r['id'])->update([
+                'current_revision' => $number, 'current_step_order' => 1,
+                'status' => app(LeaveWorkflowTransitionPlanner::class)->statusForStage($route[0]['stage_code']), 'updated_at' => now(),
+            ]);
+            AuditEvent::query()->create([
+                'occurred_at' => now(), 'actor_id' => $actorId, 'action_code' => 'leave.calendar.pending_reconciled',
+                'target_ref' => 'leave_request:'.$r['id'], 'outcome' => 'SUCCESS',
+                'metadata' => ['source' => 'calendar_reconciliation', 'correlation_id' => $key],
+            ]);
+        }
+    }
+}

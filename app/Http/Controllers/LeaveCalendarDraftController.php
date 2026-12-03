@@ -109,7 +109,11 @@ class LeaveCalendarDraftController extends Controller
             'acknowledge' => ['accepted'],
             'reference' => ['required', 'string', 'max:100'],
         ]);
-        $activation->activate($versionId, (int) $request->user()->getKey(), $data['preview_token'], trim($data['reference']));
+        try {
+            $activation->activate($versionId, (int) $request->user()->getKey(), $data['preview_token'], trim($data['reference']));
+        } catch (\DomainException $exception) {
+            throw ValidationException::withMessages(['preview_token' => $exception->getMessage()]);
+        }
 
         return to_route('leave.calendar.drafts.index', ['version' => $versionId])->with('success', 'Pindaan kalendar diaktifkan. Versi asal dikekalkan sebagai sejarah.');
     }

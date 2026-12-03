@@ -29,7 +29,7 @@ class LeaveBalanceTransactionService
      * @param  null|array{request_id:int,applicant_user_id:int,submission_key:string,payload_hash:string}  $onBehalfSubmission
      * @return array{reservation_id:int,status:string,leave_year:int,annual_units:int,tabung_units:int}
      */
-    public function reserve(int $actorId, string $requestKey, int $revision, int $annualAccountId, int $tabungAccountId, array $requestedSlots, string $operationKey, ?array $onBehalfSubmission = null): array
+    public function reserve(int $actorId, string $requestKey, int $revision, int $annualAccountId, int $tabungAccountId, array $requestedSlots, string $operationKey, ?array $onBehalfSubmission = null, ?int $calendarCaseId = null): array
     {
         $this->assertLocal();
         $this->validateKeys($requestKey, $operationKey);
@@ -40,7 +40,7 @@ class LeaveBalanceTransactionService
         $requestedUnits = count($slots);
 
         /** @var array{reservation_id:int,status:string,leave_year:int,annual_units:int,tabung_units:int} $result */
-        $result = DB::transaction(function () use ($actorId, $requestKey, $revision, $annualAccountId, $tabungAccountId, $requestedUnits, $slots, $operationKey, $onBehalfSubmission): array {
+        $result = DB::transaction(function () use ($actorId, $requestKey, $revision, $annualAccountId, $tabungAccountId, $requestedUnits, $slots, $operationKey, $onBehalfSubmission, $calendarCaseId): array {
             $this->lockRequestImpactGuards();
             $annualCandidate = DB::table('leave_annual_accounts')->where('id', $annualAccountId)->first(['employee_id']);
             if ($annualCandidate === null) {
@@ -58,7 +58,18 @@ class LeaveBalanceTransactionService
                 throw new DomainException('Annual and Tabung accounts must exist and belong to the same employee.');
             }
             $this->assertActiveActor($actorId);
-            if ((int) $employee->user_id === $actorId) {
+            if ($calendarCaseId !== null) {
+                if ($onBehalfSubmission !== null) {
+                    throw new DomainException('Calendar reconciliation cannot use assisted-submission consent.');
+                }
+                $case = $this->assertCalendarCase($calendarCaseId, $actorId, $employee);
+                if ($case->request_key !== $requestKey || (int) $case->old_revision_number + 1 !== $revision
+                    || (int) $case->annual_account_id !== $annualAccountId || (int) $case->tabung_account_id !== $tabungAccountId
+                    || $case->new_slots_hash !== hash('sha256', json_encode($slots, JSON_THROW_ON_ERROR))
+                    || ! DB::table('leave_reservations')->where('id', $case->old_reservation_id)->where('status', 'RELEASED')->exists()) {
+                    throw new DomainException('Calendar reconciliation reservation does not match its authorized case.');
+                }
+            } elseif ((int) $employee->user_id === $actorId) {
                 if ($onBehalfSubmission !== null) {
                     throw new DomainException('An employee self-submission cannot include an HR-assisted consent record.');
                 }
@@ -106,6 +117,7 @@ class LeaveBalanceTransactionService
                     'request_id' => $onBehalfSubmission['request_id'],
                     'submission_key' => $onBehalfSubmission['submission_key'],
                 ]]),
+                ...($calendarCaseId === null ? [] : ['calendar_case_id' => $calendarCaseId]),
                 'request_key' => $requestKey,
                 'requested_slots' => $slots,
                 'revision' => $revision,
@@ -386,16 +398,16 @@ class LeaveBalanceTransactionService
     }
 
     /** @return array{reservation_id:int,status:string,leave_year:int,annual_units:int,tabung_units:int} */
-    public function release(int $actorId, int $reservationId, string $reason, string $operationKey, ?int $finalAssignmentId = null, bool $deferAttendance = false): array
+    public function release(int $actorId, int $reservationId, string $reason, string $operationKey, ?int $finalAssignmentId = null, bool $deferAttendance = false, ?int $calendarCaseId = null): array
     {
         $this->assertLocal();
         $this->validateKeys((string) $reservationId, $operationKey);
-        if (! in_array($reason, ['FINAL_REJECTION', 'WITHDRAWAL', 'CORRECTION_RETURN'], true)) {
+        if (! in_array($reason, ['FINAL_REJECTION', 'WITHDRAWAL', 'CORRECTION_RETURN', 'CALENDAR_RECONCILIATION'], true)) {
             throw new DomainException('Only final rejection, employee withdrawal, or authorized correction return releases a pending reservation.');
         }
 
         /** @var array{reservation_id:int,status:string,leave_year:int,annual_units:int,tabung_units:int} $result */
-        $result = DB::transaction(function () use ($actorId, $reservationId, $reason, $operationKey, $finalAssignmentId, $deferAttendance): array {
+        $result = DB::transaction(function () use ($actorId, $reservationId, $reason, $operationKey, $finalAssignmentId, $deferAttendance, $calendarCaseId): array {
             $candidate = DB::table('leave_reservations')->where('id', $reservationId)->first();
             if ($candidate === null) {
                 throw new DomainException('The reservation does not exist.');
@@ -417,7 +429,20 @@ class LeaveBalanceTransactionService
                 : collect();
             $annualUnitsByAccount = $this->assertSlotAllocationConsistency($reservation, $employee, $tabung, $lockedAccounts['annual_accounts'], $allocations);
             $this->assertActiveActor($actorId);
-            if ($reason === 'WITHDRAWAL') {
+            if ($reason === 'CALENDAR_RECONCILIATION') {
+                if ($calendarCaseId === null || $finalAssignmentId !== null || $deferAttendance) {
+                    throw new DomainException('A dedicated calendar reconciliation case is required.');
+                }
+                $case = $this->assertCalendarCase($calendarCaseId, $actorId, $employee);
+                if ((int) $case->old_reservation_id !== $reservationId
+                    || (int) $reservation->leave_year !== (int) now('Asia/Kuala_Lumpur')->format('Y')
+                    || DB::table('leave_active_slots')->where('reservation_id', $reservationId)
+                        ->where('leave_date', '<=', now('Asia/Kuala_Lumpur')->toDateString())->exists()) {
+                    throw new DomainException('Only the authorized future current-year reservation may be recalculated.');
+                }
+            } elseif ($calendarCaseId !== null) {
+                throw new DomainException('Calendar case cannot authorize another release reason.');
+            } elseif ($reason === 'WITHDRAWAL') {
                 if ((int) $employee->user_id !== $actorId) {
                     throw new DomainException('Only the linked employee can withdraw their own pending request.');
                 }
@@ -430,6 +455,7 @@ class LeaveBalanceTransactionService
                 'actor_id' => $actorId,
                 'assignment_id' => $finalAssignmentId,
                 'reason' => $reason,
+                ...($calendarCaseId === null ? [] : ['calendar_case_id' => $calendarCaseId]),
                 'reservation_id' => $reservationId,
             ];
             $operation = $this->startOperation($operationKey, 'RELEASE', $payload, (int) $employee->id, $actorId);
@@ -1207,6 +1233,30 @@ class LeaveBalanceTransactionService
         if ($assignment === null) {
             throw new DomainException('The current assigned reviewer is required to return leave for correction.');
         }
+    }
+
+    private function assertCalendarCase(int $caseId, int $actorId, stdClass $employee): stdClass
+    {
+        $user = \App\Models\User::query()->find($actorId);
+        if ($user === null || ! $user->can('leave.calendar.manage') || ! $user->can('leave.reports.view')
+            || (int) $employee->user_id === $actorId) {
+            throw new DomainException('Authorized HR calendar reconciliation of another employee is required.');
+        }
+        $case = DB::table('leave_calendar_pending_cases as c')
+            ->join('leave_requests as r', 'r.id', '=', 'c.request_id')
+            ->join('leave_request_revisions as old', 'old.id', '=', 'c.old_revision_id')
+            ->join('leave_calendar_supersessions as s', 's.replacement_version_id', '=', 'c.calendar_version_id')
+            ->where('c.id', $caseId)->where('c.actor_id', $actorId)->where('s.activated_by', $actorId)
+            ->where('r.employee_id', $employee->id)->whereColumn('old.revision', 'r.current_revision')
+            ->whereColumn('old.request_id', 'r.id')->whereColumn('old.reservation_id', 'c.old_reservation_id')
+            ->where('r.leave_type', 'AL')->where('r.current_step_order', 1)->where('r.attendance_review_required', false)
+            ->whereIn('r.status', ['WAITING_UNIT_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_FINAL', 'WAITING_SECRETARY_FINAL'])
+            ->first(['c.*', 'r.request_key', 'old.revision as old_revision_number']);
+        if ($case === null || DB::table('leave_workflow_actions')->where('revision_id', $case->old_revision_id)->exists()) {
+            throw new DomainException('Calendar reconciliation case is no longer valid for the current pending revision.');
+        }
+
+        return $case;
     }
 
     private function assertActiveActor(int $actorId): void

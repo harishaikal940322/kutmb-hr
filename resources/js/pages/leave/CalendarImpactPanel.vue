@@ -10,7 +10,7 @@ type Impact = {
 };
 type Preview = { baseline: { id: number; label: string; linked: boolean } | null; added: string[]; removed: string[];
     rows: Impact[]; total: number; page: number; guard_count: number; reason: string | null;
-    activation_reason: string | null; preview_token: string | null };
+    activation_reason: string | null; preview_token: string | null; pending_reconciliation_count?: number };
 const props = defineProps<{ versionId: number }>();
 const data = ref<Preview | null>(null);
 const busy = ref(false);
@@ -106,7 +106,7 @@ onUnmounted(() => controller?.abort());
             <p class="text-xs text-muted-foreground">Pratonton menggunakan julat asal jika tersedia, atau julat sesi untuk rekod lama. Ini bukan jumlah refund. Rekod lama tanpa julat asal, pembatalan separa, penggunaan sebenar dan sumber baki perlu disahkan sebelum pengiraan muktamad. Guard turut mengambil kira sejarah versi; jumlahnya boleh berbeza daripada calon semakan.</p>
             <form class="space-y-3 rounded-lg border border-border p-3" @submit.prevent="activate">
                 <h4 class="font-semibold">Pengaktifan pindaan</h4>
-                <p class="text-xs text-muted-foreground">Pindaan hanya boleh diaktifkan apabila semakan tidak menemukan konflik rekod aktif. Versi asal dan sejarah dikekalkan.</p>
+                <p class="text-xs text-muted-foreground">Pindaan boleh diaktifkan tanpa konflik atau bersama rekonsiliasi AL masa hadapan di peringkat pertama yang disokong. Versi asal dan sejarah dikekalkan.</p>
                 <p v-if="data.activation_reason" class="text-sm text-muted-foreground" role="status">{{ data.activation_reason }}</p>
                 <label class="grid gap-1 text-sm">Rujukan pengesahan HR
                     <input v-model="activation.reference" maxlength="100" :disabled="!!data.activation_reason || activation.processing" class="min-h-10 rounded-lg border border-input bg-background px-3" />
@@ -115,7 +115,7 @@ onUnmounted(() => controller?.abort());
                 <p v-for="message in activation.errors" :key="message" class="text-sm text-destructive" role="alert">{{ message }}</p>
                 <button type="submit" :disabled="!!data.activation_reason || !data.preview_token || !activation.reference.trim() || !activation.acknowledge || activation.processing" class="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{{ activation.processing ? 'Mengaktifkan…' : 'Aktifkan pindaan' }}</button>
                 <p v-if="!data.activation_reason && (!activation.reference.trim() || !activation.acknowledge)" class="text-xs text-muted-foreground">Isi rujukan dan tandakan pengesahan dahulu.</p>
-                <p class="text-xs text-muted-foreground">Rekonsiliasi yang mengubah reservation, hierarki atau ledger masih belum tersedia; butang kekal dikunci untuk rekod terjejas.</p>
+                <p class="text-xs text-muted-foreground">{{ data.pending_reconciliation_count ?? 0 }} permohonan pending akan dikira semula bersama pengaktifan. Kes di luar skop, kelulusan terdahulu, cuti diluluskan dan pelarasan ledger masih dikunci.</p>
             </form>
         </template>
     </section>
