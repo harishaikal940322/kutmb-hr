@@ -248,6 +248,10 @@ return [
                 'label' => 'Pekerja', 'href' => '/employees', 'icon' => 'users',
                 'permission' => 'hr.employees.view', 'editable' => false,
             ],
+            'employees.promotions.index' => [
+                'label' => 'Pengurusan Perubahan', 'href' => '/employees/promotions', 'icon' => 'users',
+                'permission' => 'hr.assignments.manage', 'editable' => false,
+            ],
             'organization.references.index' => [
                 'label' => 'Unit dan Kategori',
                 'href' => '/organization/references',
