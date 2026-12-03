@@ -75,7 +75,8 @@ class LeaveRequestWorkflowService
                 }
             }
 
-            return $this->submit($userId, $annualId, $tabungId, $key, $type, $slots, $reason);
+            return $this->submitInternal($userId, $userId, $annualId, $tabungId, $key, $type, $slots, $reason, null,
+                ['start' => $start, 'end' => $end, 'session' => $session]);
         });
     }
 
@@ -116,6 +117,7 @@ class LeaveRequestWorkflowService
 
         return DB::transaction(function () use ($userId, $requestId, $annualId, $tabungId, $key, $start, $end, $slots, $reason, $reservationOperationKey): array {
             $this->lockSubmissionGuards();
+            $this->assertRangeIntent(['start' => $start, 'end' => $end, 'session' => $session], $slots);
             $candidate = DB::table('leave_requests')->where('id', $requestId)->first(['employee_id']);
             if ($candidate === null) {
                 throw new DomainException('The leave request does not exist.');
@@ -148,6 +150,8 @@ class LeaveRequestWorkflowService
                 if ((int) $revision->requested_units !== count($slots) || $revision->reason !== $reason || $storedSlots !== $slots) {
                     throw new DomainException('The resubmission key was already used for a different correction.');
                 }
+
+                $this->assertStoredRangeIntent((int) $revision->id, ['start' => $start, 'end' => $end, 'session' => $session]);
 
                 return [
                     'request_id' => $requestId,
@@ -232,6 +236,7 @@ class LeaveRequestWorkflowService
                 'current_step_order' => $firstStep['step_order'],
                 'updated_at' => now(),
             ]);
+            $this->storeRangeIntent($revisionId, ['start' => $start, 'end' => $end, 'session' => $session]);
             app(CorrectionDeadlineService::class)->resubmitted((int) $previousRevision->id);
             $this->audit('hr.leave.request_resubmitted', $requestId, $userId, $reservationOperationKey);
 
@@ -244,6 +249,49 @@ class LeaveRequestWorkflowService
                 'replayed' => false,
             ];
         }, 3);
+    }
+
+    /** The original date/session selection is distinct from the calculated working slots. */
+    private function assertRangeIntent(array $intent, array $slots): void
+    {
+        $start = $intent['start'] ?? '';
+        $end = $intent['end'] ?? '';
+        $session = $intent['session'] ?? '';
+        if (! is_string($start) || ! is_string($end) || ! in_array($session, ['FULL', 'AM', 'PM'], true)
+            || $start > $end || ($session !== 'FULL' && $start !== $end)) {
+            throw new DomainException('Invalid original leave range.');
+        }
+        $expected = [];
+        $last = $this->parseDate($end);
+        for ($date = $this->parseDate($start); $date <= $last; $date = $date->add(new DateInterval('P1D'))) {
+            $value = $date->format('Y-m-d');
+            if (! $this->isWorkingDate($value, (int) $date->format('N'))) {
+                continue;
+            }
+            foreach ($session === 'FULL' ? ['AM', 'PM'] : [$session] as $code) {
+                $expected[] = ['date' => $value, 'session' => $code];
+            }
+        }
+        if ($expected !== $slots) {
+            throw new DomainException('Original range no longer matches the confirmed working sessions. Refresh and submit again.');
+        }
+    }
+
+    private function storeRangeIntent(int $revisionId, array $intent): void
+    {
+        DB::table('leave_request_range_intents')->insert([
+            'revision_id' => $revisionId, 'starts_on' => $intent['start'], 'ends_on' => $intent['end'],
+            'session_mode' => $intent['session'], 'created_at' => now(),
+        ]);
+    }
+
+    private function assertStoredRangeIntent(int $revisionId, ?array $intent): void
+    {
+        $stored = DB::table('leave_request_range_intents')->where('revision_id', $revisionId)->first();
+        if ($stored !== null && ($intent === null || $stored->starts_on !== $intent['start']
+            || $stored->ends_on !== $intent['end'] || $stored->session_mode !== $intent['session'])) {
+            throw new DomainException('The operation key was already used for a different original leave range.');
+        }
     }
 
     private function isWorkingDate(string $date, int $weekday): bool
@@ -273,6 +321,7 @@ class LeaveRequestWorkflowService
         ?string $recordingReason,
         ?string $consentEvidenceReference,
         ?string $staffConfirmedAt,
+        ?array $rangeIntent = null,
     ): array {
         $recordingReason = $this->normalizeReason($recordingReason);
         $consentEvidenceReference = $consentEvidenceReference === null ? null : trim($consentEvidenceReference);
@@ -298,6 +347,7 @@ class LeaveRequestWorkflowService
                 'consent_evidence_reference' => $consentEvidenceReference,
                 'staff_confirmed_at' => $confirmedAt,
             ],
+            $rangeIntent,
         );
     }
 
@@ -315,6 +365,7 @@ class LeaveRequestWorkflowService
         array $requestedSlots,
         ?string $reason,
         ?array $onBehalf,
+        ?array $rangeIntent = null,
     ): array {
         $this->assertLocal();
         $this->assertSubmissionKey($submissionKey);
@@ -324,6 +375,9 @@ class LeaveRequestWorkflowService
         }
 
         $slots = $this->normalizeSlots($requestedSlots);
+        if ($rangeIntent !== null) {
+            $this->assertRangeIntent($rangeIntent, $slots);
+        }
         $reason = $this->normalizeReason($reason);
         if ($leaveType === 'EL' && $reason === null) {
             throw new DomainException('An emergency reason is required for every EL request.');
@@ -362,8 +416,11 @@ class LeaveRequestWorkflowService
         $requestKey = 'leave-'.Str::uuid()->toString();
         $reserveKey = 'reserve:'.Str::uuid()->toString();
 
-        return DB::transaction(function () use ($actorUserId, $requesterUserId, $annualAccountId, $tabungAccountId, $submissionKey, $leaveType, $slots, $reason, $leaveYear, $notice, $payloadHash, $requestKey, $reserveKey, $onBehalf): array {
+        return DB::transaction(function () use ($actorUserId, $requesterUserId, $annualAccountId, $tabungAccountId, $submissionKey, $leaveType, $slots, $reason, $leaveYear, $notice, $payloadHash, $requestKey, $reserveKey, $onBehalf, $rangeIntent): array {
             $this->lockSubmissionGuards();
+            if ($rangeIntent !== null) {
+                $this->assertRangeIntent($rangeIntent, $slots);
+            }
             $existingCandidate = DB::table('leave_requests')->where('submission_key', $submissionKey)->first(['id', 'employee_id']);
             if ($existingCandidate !== null) {
                 $employee = DB::table('employees')->where('id', $existingCandidate->employee_id)->lockForUpdate()->first();
@@ -389,6 +446,11 @@ class LeaveRequestWorkflowService
                     }
                 } elseif ($actorUserId !== $requesterUserId) {
                     throw new DomainException('The submission key belongs to a different recording path.');
+                }
+
+                $originalRevision = DB::table('leave_request_revisions')->where('request_id', $existing->id)->where('revision', 1)->value('id');
+                if ($originalRevision !== null) {
+                    $this->assertStoredRangeIntent((int) $originalRevision, $rangeIntent);
                 }
 
                 return $this->submissionResult($existing, true);
@@ -484,6 +546,10 @@ class LeaveRequestWorkflowService
                 'is_final' => $step['is_final'],
                 'created_at' => now(),
             ], $route));
+
+            if ($rangeIntent !== null) {
+                $this->storeRangeIntent($revisionId, $rangeIntent);
+            }
 
             $this->audit($onBehalf === null ? 'hr.leave.request_submitted' : 'hr.leave.request_submitted_on_behalf', $requestId, $actorUserId, $submissionKey);
 

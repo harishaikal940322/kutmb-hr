@@ -423,7 +423,8 @@ class AnnualLeaveOperationsController extends Controller
                 }
                 $workflow->submitOnBehalf($request->user()->id, $employee->user_id, $annual, $tabung, $data['key'],
                     $data['leave_type'], $slots, $data['reason'] ?? null, $data['recording_reason'], $data['consent_reference'],
-                    $data['confirmed_at'].':00+08:00');
+                    $data['confirmed_at'].':00+08:00',
+                    ['start' => $data['start'], 'end' => $data['end'], 'session' => $data['session']]);
             }, 3);
         } catch (DomainException|\InvalidArgumentException $exception) {
             throw ValidationException::withMessages(['start' => $exception->getMessage()]);

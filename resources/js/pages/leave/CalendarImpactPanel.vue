@@ -5,8 +5,9 @@ import { onMounted, onUnmounted, ref } from 'vue';
 type Impact = {
     key: string; status: string; type: string; start: string; end: string;
     recorded_units: number; new_holiday_units: number; removed_dates: string[]; action: string;
+    range_known: boolean; session_mode: string | null;
 };
-type Preview = { baseline: { id: number; label: string } | null; added: string[]; removed: string[];
+type Preview = { baseline: { id: number; label: string; linked: boolean } | null; added: string[]; removed: string[];
     rows: Impact[]; total: number; page: number; guard_count: number; reason: string | null };
 const props = defineProps<{ versionId: number }>();
 const data = ref<Preview | null>(null);
@@ -58,7 +59,7 @@ onUnmounted(() => controller?.abort());
         <p v-else-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
         <p v-else-if="data?.reason" class="rounded-lg border border-border p-3 text-sm text-muted-foreground">{{ data.reason }}</p>
         <template v-else-if="data">
-            <p class="text-sm">Versi asal: <strong>{{ data.baseline?.label }}</strong></p>
+            <p class="text-sm">Versi asal: <strong>{{ data.baseline?.label }}</strong> <span class="text-xs text-muted-foreground">{{ data.baseline?.linked ? '· Pautan pindaan direkodkan' : '· Padanan tempoh sahaja (rekod lama)' }}</span></p>
             <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div v-for="item in [{label:'Cuti ditambah',value:data.added.length},{label:'Cuti dibuang',value:data.removed.length},{label:'Calon semakan',value:data.total},{label:'Rekod dalam guard',value:data.guard_count}]" :key="item.label" class="rounded-lg border border-border p-3">
                     <p class="text-xs text-muted-foreground">{{ item.label }}</p><p class="text-xl font-semibold tabular-nums">{{ item.value }}</p>
@@ -78,7 +79,7 @@ onUnmounted(() => controller?.abort());
                             <tr v-for="row in data.rows" :key="row.key">
                                 <th scope="row" class="px-3 py-2 font-medium">{{ row.key }}<span class="block text-xs text-muted-foreground">{{ row.type }}</span></th>
                                 <td class="px-3 py-2">{{ statusLabels[row.status] ?? row.status }}</td>
-                                <td class="px-3 py-2 whitespace-nowrap">{{ row.start }}<span class="block text-xs text-muted-foreground">{{ row.end }}</span></td>
+                                <td class="px-3 py-2 whitespace-nowrap">{{ row.start }}<span class="block text-xs text-muted-foreground">{{ row.end }}</span><span class="block text-xs text-muted-foreground">{{ row.range_known ? 'Julat asal · ' + row.session_mode : 'Julat sesi sahaja · rekod lama' }}</span></td>
                                 <td class="px-3 py-2 tabular-nums">{{ row.recorded_units / 2 }}</td><td class="px-3 py-2 tabular-nums">{{ row.new_holiday_units / 2 }}</td>
                                 <td class="px-3 py-2 text-xs">{{ row.removed_dates.join(', ') || '—' }}</td>
                                 <td class="px-3 py-2">{{ actionLabels[row.action] ?? 'Semakan HR' }}</td>
@@ -89,7 +90,7 @@ onUnmounted(() => controller?.abort());
                 </div>
                 <CompactTablePagination label="Halaman calon semakan" :total="data.total" :page="page" :page-size="10" :busy="busy" @change="load" />
             </div>
-            <p class="text-xs text-muted-foreground">Pratonton berdasarkan sesi dan julat yang direkodkan, bukan jumlah refund. Tarikh asal yang tidak pernah disimpan, pembatalan separa, penggunaan sebenar dan sumber baki perlu disahkan sebelum pengiraan muktamad. Guard turut mengambil kira sejarah versi; jumlahnya boleh berbeza daripada calon semakan.</p>
+            <p class="text-xs text-muted-foreground">Pratonton menggunakan julat asal jika tersedia, atau julat sesi untuk rekod lama. Ini bukan jumlah refund. Rekod lama tanpa julat asal, pembatalan separa, penggunaan sebenar dan sumber baki perlu disahkan sebelum pengiraan muktamad. Guard turut mengambil kira sejarah versi; jumlahnya boleh berbeza daripada calon semakan.</p>
             <div class="space-y-1 rounded-lg border border-border p-3">
                 <button type="button" disabled class="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">Laksanakan rekonsiliasi</button>
                 <p class="text-xs text-muted-foreground">Belum tersedia: pengaktifan pindaan, pengiraan semula reservation, hierarki, notifikasi dan pelarasan baki belum diintegrasikan. Versi asal tidak berubah.</p>

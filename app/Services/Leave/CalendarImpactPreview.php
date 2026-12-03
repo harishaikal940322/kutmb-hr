@@ -30,6 +30,10 @@ class CalendarImpactPreview
                 return [...$empty, 'reason' => 'Perbandingan pindaan memerlukan tepat satu kalendar asal disahkan. Versi baharu atau liputan bercampur tidak boleh dibandingkan dalam skop ini.'];
             }
             $base = $baselines->first();
+            $lineage = DB::table('leave_calendar_amendment_lineage')->where('draft_version_id', $versionId)->first();
+            if ($lineage !== null && (int) $lineage->source_version_id !== (int) $base->id) {
+                return [...$empty, 'reason' => 'Versi asal dalam rekod pindaan tidak lagi sepadan. Semakan HR diperlukan.'];
+            }
             if ($base->confirmed_by === null || $base->cancelled_at !== null || $base->cancelled_by !== null
                 || $base->effective_from !== $draft->effective_from || $base->effective_to !== $draft->effective_to) {
                 return [...$empty, 'reason' => 'Tempoh atau status kalendar asal tidak sepadan. Semakan HR diperlukan.'];
@@ -65,7 +69,7 @@ class CalendarImpactPreview
                 ->whereBetween('snapshot.leave_date', [$draft->effective_from, $draft->effective_to])
                 ->where(fn ($query) => $query->whereNull('request.id')->orWhereNotIn('request.status', ['REJECTED', 'CANCELLED']))
                 ->distinct()->count('marker.request_key');
-            $result = [...$empty, 'baseline' => ['id' => (int) $base->id, 'label' => $base->label],
+            $result = [...$empty, 'baseline' => ['id' => (int) $base->id, 'label' => $base->label, 'linked' => $lineage !== null],
                 'added' => $added, 'removed' => $removed, 'guard_count' => $guardCount];
             if ($changed === []) {
                 return $result;
@@ -76,15 +80,17 @@ class CalendarImpactPreview
                 ->join('leave_request_revisions as revision', fn ($join) => $join
                     ->on('revision.request_id', '=', 'request.id')->on('revision.revision', '=', 'request.current_revision'))
                 ->joinSub($ranges, 'period', fn ($join) => $join->on('period.revision_id', '=', 'revision.id'))
+                ->leftJoin('leave_request_range_intents as intent', 'intent.revision_id', '=', 'revision.id')
                 ->whereIn('request.leave_type', ['AL', 'EL'])
                 ->where(function ($query) use ($changed): void {
                     foreach ($changed as $date) {
-                        $query->orWhere(fn ($range) => $range->where('period.starts_on', '<=', $date)->where('period.ends_on', '>=', $date));
+                        $query->orWhere(fn ($range) => $range->whereRaw('COALESCE(intent.starts_on, period.starts_on) <= ?', [$date])->whereRaw('COALESCE(intent.ends_on, period.ends_on) >= ?', [$date]));
                     }
                 })
                 ->orderBy('request.id')
                 ->select(['request.id', 'request.request_key', 'request.status', 'request.leave_type',
-                    'revision.id as revision_id', 'revision.requested_units', 'period.starts_on', 'period.ends_on']);
+                    'revision.id as revision_id', 'revision.requested_units', 'intent.session_mode'])
+                ->selectRaw('COALESCE(intent.starts_on, period.starts_on) AS starts_on, COALESCE(intent.ends_on, period.ends_on) AS ends_on');
             $total = (clone $candidates)->count();
             $page = min($page, max(1, (int) ceil($total / 10)));
             $records = $candidates->forPage($page, 10)->get();
@@ -109,6 +115,8 @@ class CalendarImpactPreview
                     'start' => $row->starts_on, 'end' => $row->ends_on,
                     'recorded_units' => (int) $row->requested_units, 'new_holiday_units' => $newHolidaySlots,
                     'removed_dates' => $removedWithin, 'action' => $action,
+                    'range_known' => $row->session_mode !== null,
+                    'session_mode' => $row->session_mode,
                 ];
             })->all();
 

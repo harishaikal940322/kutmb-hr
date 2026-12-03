@@ -76,6 +76,10 @@ class LeaveCalendarDraftController extends Controller
                     ]);
                 }
             }
+            DB::table('leave_calendar_amendment_lineage')->insert([
+                'draft_version_id' => $id, 'source_version_id' => $versionId,
+                'created_by' => $request->user()->getKey(), 'created_at' => now(),
+            ]);
             AuditEvent::query()->create([
                 'occurred_at' => now(), 'actor_id' => $request->user()->getKey(),
                 'action_code' => 'leave.calendar.amendment_drafted', 'target_ref' => 'calendar_version:'.$id,
