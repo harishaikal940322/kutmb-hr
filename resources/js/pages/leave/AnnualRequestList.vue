@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Link, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
+import TeamOverlapPanel from './TeamOverlapPanel.vue';
 
 type Entry = {
     id: number;
@@ -14,6 +15,7 @@ type Entry = {
     ends_on: string;
     session_mode: 'FULL' | 'AM' | 'PM' | 'UNSUPPORTED';
     decision_disabled_reason?: string | null;
+    can_view_team_overlap?: boolean;
     is_final?: boolean;
     can_withdraw?: boolean;
     can_resubmit?: boolean;
@@ -187,6 +189,7 @@ function resubmit(id: number) {
                 <p v-if="row.partial_status" class="text-muted-foreground">
                     Pembatalan separa · {{ labels[row.partial_status] ?? row.partial_status }}
                 </p>
+                <TeamOverlapPanel v-if="approvals && !cancellations && row.can_view_team_overlap" :key="row.id" :request-id="row.id" />
                 <form
                     v-if="approvals"
                     class="max-w-xl space-y-3"

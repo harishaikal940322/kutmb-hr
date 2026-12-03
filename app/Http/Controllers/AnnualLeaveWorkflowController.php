@@ -142,7 +142,7 @@ class AnnualLeaveWorkflowController extends Controller
         /** @var Paginator<int, \stdClass> $inbox */
         $inbox = $this->assigned(clone $requests, $userId)
             ->when(! $canDecide, fn (Builder $query) => $query->whereRaw('1 = 0'))
-            ->addSelect('step.is_final', 'leave.requester_user_id', 'revision.id as approval_revision_id')->simplePaginate(20, pageName: 'approval_page');
+            ->addSelect('step.is_final', 'step.stage_code as approval_stage', 'leave.requester_user_id', 'revision.id as approval_revision_id')->simplePaginate(20, pageName: 'approval_page');
 
         $generalManager = $canDecide && $this->isCurrentGeneralManager($userId);
         /** @var Paginator<int, \stdClass>|null $cancellations */
@@ -200,6 +200,7 @@ class AnnualLeaveWorkflowController extends Controller
                     'decision_disabled_reason' => $page === $inbox && $row->leave_type === 'AL'
                         ? app(LeaveApprovalAssignmentResolver::class)->pendingRoleChangeReason((int) $row->requester_user_id, (int) $row->approval_revision_id)
                         : null,
+                    'can_view_team_overlap' => $page === $inbox && ($row->approval_stage ?? null) === 'UNIT_MANAGER_SUPPORT',
                     'partial_status' => $partialStatus,
                     'can_return_for_correction' => $page !== $history && $row->leave_type === 'AL'
                         && $row->starts_on !== null && $row->starts_on > $today && $row->current_step_order !== null,
@@ -212,7 +213,7 @@ class AnnualLeaveWorkflowController extends Controller
                     'can_request_cancellation' => $ownFutureAnnual && $row->status === 'APPROVED',
                 ];
                 $result = (array) $row;
-                unset($result['current_step_order'], $result['tabung_units'], $result['current_revision'], $result['requester_user_id'], $result['approval_revision_id']);
+                unset($result['current_step_order'], $result['tabung_units'], $result['current_revision'], $result['requester_user_id'], $result['approval_revision_id'], $result['approval_stage']);
 
                 return [...$result, ...$capabilities, 'actions' => $requestActions->concat($cancellationActions->get($row->id, collect()))->sortBy('created_at')->values()];
             });
@@ -244,6 +245,92 @@ class AnnualLeaveWorkflowController extends Controller
         }
 
         return response()->json(['month' => $data['month'], 'slots' => $slots], headers: ['Cache-Control' => 'private, no-store']);
+    }
+
+    /** Aggregate-only operational context for the currently assigned unit support officer. */
+    public function teamOverlap(Request $request, int $leaveRequest): JsonResponse
+    {
+        abort_unless($request->user()->status === 'ACTIVE' && $request->user()->can('leave.request.decide'), 403);
+        $actor = (int) $request->user()->id;
+
+        $result = DB::transaction(function () use ($actor, $leaveRequest): array {
+            $target = $this->assigned($this->requests(), $actor)
+                ->where('leave.id', $leaveRequest)
+                ->where('leave.status', 'WAITING_UNIT_MANAGER_SUPPORT')
+                ->where('step.stage_code', 'UNIT_MANAGER_SUPPORT')->where('office.office_code', 'PU')
+                ->first(['leave.employee_id', 'revision.id as revision_id', 'step.unit_id']);
+            abort_if($target === null || $target->unit_id === null, 404);
+            $unit = (int) $target->unit_id;
+            abort_unless(DB::table('organization_units')->where('id', $unit)->where('active', true)->exists(), 404);
+
+            $slots = DB::table('leave_request_days')->where('revision_id', $target->revision_id)
+                ->orderBy('leave_date')->orderBy('session_code')->get(['leave_date', 'session_code']);
+            $unavailable = ['rows' => [], 'reason' => 'Skop unit atau sesi cuti tidak dapat disahkan. Rujuk HR; keputusan sokongan masih tertakluk kepada kawalan sedia ada.'];
+            if ($slots->isEmpty() || $slots->contains(fn ($slot) => ! in_array($slot->session_code, ['AM', 'PM'], true))) {
+                return $unavailable;
+            }
+            $today = now('Asia/Kuala_Lumpur')->toDateString();
+            $dates = $slots->pluck('leave_date')->unique()->values();
+            $employee = DB::table('employees')->where('id', $target->employee_id)->first(['service_start', 'service_end']);
+            $assignments = DB::table('employee_assignments')->where('employee_id', $target->employee_id)
+                ->where('effective_from', '<=', max($today, $dates->last()))
+                ->where(fn (Builder $query) => $query->whereNull('effective_to')->orWhere('effective_to', '>=', min($today, $dates->first())))
+                ->get(['unit_id', 'effective_from', 'effective_to']);
+            foreach ($dates->concat([$today])->unique() as $date) {
+                $effective = $assignments->filter(fn ($assignment) => $assignment->effective_from <= $date
+                    && ($assignment->effective_to === null || $assignment->effective_to >= $date));
+                if ($employee === null || $employee->service_start > $date || ($employee->service_end !== null && $employee->service_end < $date)
+                    || $effective->count() !== 1 || (int) $effective->first()->unit_id !== $unit) {
+                    return $unavailable;
+                }
+            }
+
+            // Match the current revision, actual occupied slots, and the peer's unique
+            // effective unit on the absence date. Never return peer identifiers or reasons.
+            $peers = DB::table('leave_requests as peer')
+                ->join('employees as person', 'person.id', '=', 'peer.employee_id')
+                ->join('leave_request_revisions as rev', fn ($join) => $join
+                    ->on('rev.request_id', '=', 'peer.id')->on('rev.revision', '=', 'peer.current_revision'))
+                ->join('leave_reservations as reservation', 'reservation.id', '=', 'rev.reservation_id')
+                ->join('leave_active_slots as slot', fn ($join) => $join
+                    ->on('slot.reservation_id', '=', 'reservation.id')->on('slot.employee_id', '=', 'peer.employee_id'))
+                ->join('leave_request_days as day', fn ($join) => $join
+                    ->on('day.revision_id', '=', 'rev.id')->on('day.leave_date', '=', 'slot.leave_date')
+                    ->on('day.session_code', '=', 'slot.session_code'))
+                ->whereIn('peer.leave_type', ['AL', 'EL'])
+                ->where('peer.employee_id', '<>', $target->employee_id)
+                ->whereIn('slot.leave_date', $dates)
+                ->whereColumn('person.service_start', '<=', 'slot.leave_date')
+                ->where(fn (Builder $query) => $query->whereNull('person.service_end')->orWhereColumn('person.service_end', '>=', 'slot.leave_date'))
+                ->whereExists(fn (Builder $query) => $query->from('employee_assignments as assignment')
+                    ->whereColumn('assignment.employee_id', 'peer.employee_id')->where('assignment.unit_id', $unit)
+                    ->whereColumn('assignment.effective_from', '<=', 'slot.leave_date')
+                    ->where(fn (Builder $period) => $period->whereNull('assignment.effective_to')->orWhereColumn('assignment.effective_to', '>=', 'slot.leave_date')))
+                ->whereRaw('(SELECT COUNT(*) FROM employee_assignments AS effective_assignment WHERE effective_assignment.employee_id = peer.employee_id AND effective_assignment.effective_from <= slot.leave_date AND (effective_assignment.effective_to IS NULL OR effective_assignment.effective_to >= slot.leave_date)) = 1')
+                ->where(fn (Builder $query) => $query
+                    ->where(fn (Builder $approved) => $approved->whereIn('peer.status', ['APPROVED', 'WAITING_CANCELLATION'])
+                        ->where('reservation.status', 'COMMITTED')->where('slot.status', 'COMMITTED'))
+                    ->orWhere(fn (Builder $pending) => $pending->whereIn('peer.status', ['WAITING_UNIT_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_FINAL', 'WAITING_SECRETARY_FINAL'])
+                        ->where('reservation.status', 'ACTIVE')->where('slot.status', 'ACTIVE')))
+                ->get(['peer.employee_id', 'peer.status', 'slot.leave_date', 'slot.session_code'])
+                ->groupBy(fn ($peer) => $peer->leave_date.':'.$peer->session_code);
+
+            $rows = $slots->map(function ($slot) use ($peers): array {
+                $matches = $peers->get($slot->leave_date.':'.$slot->session_code, collect());
+                $approved = $matches->filter(fn ($peer) => in_array($peer->status, ['APPROVED', 'WAITING_CANCELLATION'], true));
+                $pending = $matches->reject(fn ($peer) => in_array($peer->status, ['APPROVED', 'WAITING_CANCELLATION'], true));
+
+                return [
+                    'date' => $slot->leave_date, 'session' => $slot->session_code,
+                    'approved' => $approved->unique('employee_id')->count(),
+                    'pending' => $pending->unique('employee_id')->count(),
+                ];
+            })->values()->all();
+
+            return ['rows' => $rows, 'reason' => null];
+        });
+
+        return response()->json($result, headers: ['Cache-Control' => 'private, no-store']);
     }
 
     public function store(Request $request, LeaveRequestWorkflowService $workflow): RedirectResponse

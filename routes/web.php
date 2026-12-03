@@ -153,6 +153,8 @@ Route::get('/leave/annual/team', [AnnualLeaveWorkflowController::class, 'team'])
 
 Route::middleware(['protected', EnsureLocalHrDevelopment::class])->prefix('leave/annual/requests')->group(function (): void {
     Route::post('/', [AnnualLeaveWorkflowController::class, 'store'])->name('leave.annual.requests.store');
+    Route::get('/{leaveRequest}/team-overlap', [AnnualLeaveWorkflowController::class, 'teamOverlap'])
+        ->middleware('permission:leave.request.decide')->whereNumber('leaveRequest')->name('leave.annual.requests.team-overlap');
     Route::post('/{leaveRequest}/resubmit', [AnnualLeaveWorkflowController::class, 'resubmit'])
         ->whereNumber('leaveRequest')->name('leave.annual.requests.resubmit');
     Route::post('/{leaveRequest}/decision', [AnnualLeaveWorkflowController::class, 'decide'])
