@@ -194,6 +194,10 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:hr.
         Route::get('/', [EmployeeFoundationController::class, 'index'])->name('index');
         Route::middleware('permission:hr.assignments.manage')->prefix('promotions')->name('promotions.')->group(function (): void {
             Route::get('/', [EmployeePromotionController::class, 'index'])->name('index');
+            Route::get('/exits', [\App\Http\Controllers\EmployeeExitController::class, 'index'])->name('exits.index');
+            Route::post('/exits', [\App\Http\Controllers\EmployeeExitController::class, 'store'])->middleware('permission:leave.settlement.prepare')->name('exits.store');
+            Route::get('/exits/{caseId}', [\App\Http\Controllers\EmployeeExitController::class, 'show'])->whereNumber('caseId')->name('exits.show');
+            Route::post('/exits/{caseId}/confirm', [\App\Http\Controllers\EmployeeExitController::class, 'confirm'])->middleware('permission:leave.settlement.confirm')->whereNumber('caseId')->name('exits.confirm');
             Route::get('/create', [EmployeePromotionController::class, 'create'])->name('create');
             Route::post('/', [EmployeePromotionController::class, 'store'])->name('store');
             Route::get('/{promotion}', [EmployeePromotionController::class, 'show'])->whereNumber('promotion')->name('show');

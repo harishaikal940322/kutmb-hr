@@ -28,7 +28,7 @@ class EmployeePromotionController extends Controller
             ->orderByDesc('p.id')->paginate(15, ['p.id', 'e.display_name', 'e.employee_no', 'p.effective_on',
                 'p.new_position', 'c.name as new_category', 'p.confirmed_at', 'p.leave_state'])->withQueryString();
 
-        return Inertia::render('employees/PromotionIndex', ['cases' => $cases, 'q' => $q]);
+        return Inertia::render('employees/PromotionIndex', ['cases' => $cases, 'q' => $q, 'canViewExits' => $request->user()->can('leave.settlement.prepare') || $request->user()->can('leave.settlement.confirm')]);
     }
 
     public function create(Request $request): Response

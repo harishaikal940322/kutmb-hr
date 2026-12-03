@@ -4,7 +4,7 @@ import { Head, Link, router } from '@inertiajs/vue3';
 import { ref } from 'vue';
 
 type Row = { id: number; display_name: string; employee_no: string; effective_on: string; new_position: string; new_category: string; confirmed_at: string | null; leave_state: 'PENDING' | 'NO_CHANGE' | 'LINKED' };
-const props = defineProps<{ cases: { data: Row[]; total: number; current_page: number; per_page: number }; q: string }>();
+const props = defineProps<{ cases: { data: Row[]; total: number; current_page: number; per_page: number }; q: string; canViewExits: boolean }>();
 defineOptions({ layout: { breadcrumbs: [{ title: 'Pekerja', href: '/employees' }, { title: 'Kenaikan Pangkat', href: '/employees/promotions' }] } });
 const search = ref(props.q);
 const busy = ref(false);
@@ -27,6 +27,10 @@ function status(row: Row) {
             <div><Link href="/employees" class="text-sm font-medium text-primary hover:underline">Kembali ke direktori pekerja</Link><h1 class="mt-1 text-2xl font-semibold tracking-tight">Urusan Perkhidmatan · Kenaikan Pangkat</h1><p class="mt-1 text-sm text-muted-foreground">Rekod keputusan pekerjaan yang disahkan HR dan jejaki impaknya terhadap kelayakan cuti.</p></div>
             <Link href="/employees/promotions/create" :class="primary">+ Cipta kes kenaikan pangkat</Link>
         </header>
+        <nav aria-label="Urusan perkhidmatan" class="flex flex-wrap gap-2 rounded-xl border border-border bg-card p-2">
+            <Link href="/employees/promotions" aria-current="page" class="rounded-lg bg-secondary px-3 py-2 text-sm font-medium text-secondary-foreground">Kenaikan Pangkat</Link>
+            <Link v-if="canViewExits" href="/employees/promotions/exits" class="rounded-lg px-3 py-2 text-sm font-medium hover:bg-muted">Tamat Perkhidmatan</Link>
+        </nav>
         <form class="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-3" @submit.prevent="load()">
             <label class="block w-full space-y-1 text-sm sm:max-w-md"><span>Cari pekerja</span><input v-model="search" type="search" maxlength="100" placeholder="Nama atau nombor pekerja" class="block h-10 w-full rounded-lg border border-input bg-background px-3" /></label>
             <button :class="primary" :disabled="busy" type="submit">Cari</button>
