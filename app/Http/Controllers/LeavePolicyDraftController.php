@@ -41,6 +41,9 @@ class LeavePolicyDraftController extends Controller
             'canConfirmRates' => $request->user()->can('leave.entitlement.confirm'),
             'correctionPolicies' => DB::table('leave_correction_policies as p')->join('users as u', 'u.id', '=', 'p.created_by')
                 ->orderByDesc('p.effective_from')->paginate(10, ['p.id', 'p.effective_from', 'p.working_days', 'p.cutoff_time', 'p.reminder_days_before', 'p.reference', 'p.created_at', 'p.activated_at', 'p.activation_reference', 'u.name as actor'], 'correction_page')->withQueryString(),
+            'pendingReminderPolicies' => DB::table('leave_pending_reminder_policies')->orderByDesc('effective_from')
+                ->paginate(10, ['*'], 'reminder_page')->withQueryString(),
+            'pendingReminderEnabled' => (bool) config('leave_automation.pending_reminder_enabled'),
             'correctionToday' => now('Asia/Kuala_Lumpur')->toDateString(),
             'latestCorrectionEffective' => DB::table('leave_correction_policies')->max('effective_from'),
             'categories' => DB::table('employment_categories')->where('active', true)->orderBy('name')->get(['id', 'code', 'name']),

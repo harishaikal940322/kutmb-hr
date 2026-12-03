@@ -47,3 +47,32 @@ Artisan::command('leave:correction-expiry', function () {
 if (app()->environment(['local', 'testing']) && config('leave_automation.correction_enabled')) {
     Schedule::command('leave:correction-expiry')->everyFiveMinutes()->withoutOverlapping(10);
 }
+
+Artisan::command('leave:pending-reminders', function () {
+    if (! app()->environment(['local', 'testing']) || ! config('leave_automation.pending_reminder_enabled')
+        || \Illuminate\Support\Facades\DB::getDatabaseName() !== 'kutmb_hr_dev') {
+        $this->error('Pending reminders require opt-in and the verified synthetic kutmb_hr_dev database.');
+        return 1;
+    }
+    $service = app(\App\Services\Leave\PendingApprovalReminderService::class);
+    $counts = [];
+    $failed = false;
+    $service->candidateIds()->chunkById(100, function ($rows) use ($service, &$counts, &$failed) {
+        foreach ($rows as $row) {
+            try {
+                $result = $service->process((int) $row->id);
+                $counts[$result] = ($counts[$result] ?? 0) + 1;
+            } catch (\Throwable $exception) {
+                report($exception);
+                $failed = true;
+                $this->error('Pending reminder request '.$row->id.' failed.');
+            }
+        }
+    });
+    $this->line(json_encode($counts, JSON_THROW_ON_ERROR));
+    return $failed ? 1 : 0;
+})->purpose('Send configured in-app reminders to current leave approvers');
+
+if (app()->environment(['local', 'testing']) && config('leave_automation.pending_reminder_enabled')) {
+    Schedule::command('leave:pending-reminders')->everyFiveMinutes()->withoutOverlapping(10);
+}

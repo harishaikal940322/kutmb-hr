@@ -9,6 +9,7 @@ import EntitlementRuleConfirmation from './EntitlementRuleConfirmation.vue';
 import PolicyEditForm from './PolicyEditForm.vue';
 import ScheduleSimulationForm from './ScheduleSimulationForm.vue';
 import CorrectionDeadlinePolicy, { type CorrectionPolicyPage } from './CorrectionDeadlinePolicy.vue';
+import PendingReminderPolicy, { type ReminderPolicyPage } from './PendingReminderPolicy.vue';
 type Version = {
     id: number;
     label: string;
@@ -61,6 +62,8 @@ type EntitlementDraft = {
 const props = defineProps<{
     canConfirmRates: boolean;
     correctionPolicies: CorrectionPolicyPage;
+    pendingReminderPolicies: ReminderPolicyPage;
+    pendingReminderEnabled: boolean;
     correctionToday: string;
     latestCorrectionEffective: string | null;
     access: AnnualAccess;
@@ -138,6 +141,7 @@ function submit() {
             </p>
         </header>
         <CorrectionDeadlinePolicy :policies="correctionPolicies" :today="correctionToday" :latest-effective="latestCorrectionEffective" :can-configure="canConfirmRates" />
+        <PendingReminderPolicy :policies="pendingReminderPolicies" :today="correctionToday" :enabled="pendingReminderEnabled" :can-configure="canConfirmRates" />
         <section class="space-y-4" aria-labelledby="new-policy">
             <h2 id="new-policy" class="text-xl font-semibold">
                 Versi draf baharu

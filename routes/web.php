@@ -118,6 +118,7 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class])->prefix('leave
     Route::get('/correction-notices', [CorrectionRecoveryController::class, 'notices'])->name('leave.annual.correction-notices');
     Route::post('/correction-notices/{notice}/read', [CorrectionRecoveryController::class, 'read'])->whereNumber('notice')->name('leave.annual.correction-notices.read');
     Route::post('/calendar-notices/{notice}/read', [CorrectionRecoveryController::class, 'readCalendar'])->whereNumber('notice')->name('leave.annual.calendar-notices.read');
+    Route::post('/pending-notices/{notice}/read', [CorrectionRecoveryController::class, 'readPending'])->whereNumber('notice')->name('leave.annual.pending-notices.read');
     Route::get('/reports', [AnnualLeaveOperationsController::class, 'reports'])->middleware('permission:leave.reports.view')->name('leave.annual.reports');
     Route::post('/reports/reviews/{review}/outcome', [AnnualLeaveOperationsController::class, 'recordReviewOutcome'])->whereNumber('review')->middleware(['permission:leave.reports.view', 'permission:leave.attendance.review'])->name('leave.annual.reviews.outcome');
     Route::get('/year-end', [AnnualLeaveOperationsController::class, 'yearEnd'])->middleware('permission:leave.year-end.preview')->name('leave.annual.year-end');
@@ -230,6 +231,7 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:lea
         Route::post('/correction-deadline/{policy}/activate', [CorrectionRecoveryController::class, 'activate'])->whereNumber('policy')
             ->middleware('permission:leave.entitlement.confirm')->name('correction-deadline.activate');
         Route::post('/correction-deadline', [CorrectionDeadlinePolicyController::class, 'store'])->middleware('permission:leave.entitlement.confirm')->name('correction-deadline.store');
+        Route::post('/pending-reminder', [\App\Http\Controllers\PendingReminderPolicyController::class, 'store'])->middleware('permission:leave.entitlement.confirm')->name('pending-reminder.store');
         Route::post('/', [LeavePolicyDraftController::class, 'store'])->name('store');
         Route::patch('/{versionId}/cancellation', [LeavePolicyDraftController::class, 'setVersionCancellation'])->whereNumber('versionId')->name('cancellation');
         Route::post('/{versionId}/simulate-schedule', [LeavePolicyDraftController::class, 'confirmScheduleSimulation'])->whereNumber('versionId')->name('simulate-schedule');

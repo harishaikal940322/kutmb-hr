@@ -94,10 +94,19 @@ class CorrectionRecoveryController extends Controller
             ->select($columns)->selectRaw("'correction' AS notice_source");
         $calendar = DB::table('leave_calendar_notices')->where('recipient_id', $actor)
             ->select($columns)->selectRaw("'calendar' AS notice_source");
+        $pending = DB::table('leave_pending_reminder_notices')->where('recipient_id', $actor)
+            ->select($columns)->selectRaw("'pending' AS notice_source");
         return Inertia::render('leave/CorrectionNotices', [
-            'notices' => DB::query()->fromSub($correction->unionAll($calendar), 'notices')
+            'notices' => DB::query()->fromSub($correction->unionAll($calendar)->unionAll($pending), 'notices')
                 ->orderByDesc('created_at')->orderBy('notice_source')->orderByDesc('id')->paginate(15),
         ]);
+    }
+
+    public function readPending(Request $request, int $notice): RedirectResponse
+    {
+        DB::table('leave_pending_reminder_notices')->where('recipient_id', $request->user()->id)
+            ->where('id', $notice)->whereNull('read_at')->update(['read_at' => now('Asia/Kuala_Lumpur')->format('Y-m-d H:i:s')]);
+        return back();
     }
 
     public function readCalendar(Request $request, int $notice): RedirectResponse
