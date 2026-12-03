@@ -22,7 +22,9 @@ class LeaveCalendarDraftController extends Controller
     {
         return Inertia::render('leave/CalendarDrafts', [
             'access' => AnnualLeaveWorkflowController::capabilities($request->user()),
-            'versions' => $overlap->annotate(DB::table('leave_calendar_versions')->orderByDesc('effective_from')->orderByDesc('id')->get(['id', 'label', 'effective_from', 'effective_to', 'confirmed_at', 'confirmed_by', 'cancelled_at', 'cancelled_by'])),
+            'versions' => $overlap->annotate(DB::table('leave_calendar_versions')->orderByDesc('effective_from')->orderByDesc('id')
+                ->select(['id', 'label', 'effective_from', 'effective_to', 'confirmed_at', 'confirmed_by', 'cancelled_at', 'cancelled_by'])
+                ->selectSub(DB::table('leave_calendar_supersessions')->whereColumn('source_version_id', 'leave_calendar_versions.id')->select('replacement_version_id'), 'superseded_by')->get()),
             'days' => DB::table('leave_calendar_days')->orderBy('date')->get(['id', 'calendar_version_id', 'date', 'name', 'kind', 'original_day_id', 'cancelled_at', 'cancelled_by']),
             'canSimulate' => $request->user()->can('leave.policy.manage'),
             'canViewImpact' => $request->user()->can('leave.reports.view'),
@@ -35,10 +37,12 @@ class LeaveCalendarDraftController extends Controller
     public function createAmendment(Request $request, int $versionId): RedirectResponse
     {
         $newId = DB::transaction(function () use ($request, $versionId): int {
+            abort_if(DB::table('leave_calendar_confirmation_guard')->where('id', 1)->lockForUpdate()->first() === null, 503);
             $source = DB::table('leave_calendar_versions')->where('id', $versionId)->lockForUpdate()->first();
             abort_if($source === null, 404);
             if ($source->confirmed_at === null || $source->confirmed_by === null || $source->cancelled_at !== null
-                || $source->cancelled_by !== null || $source->effective_to === null) {
+                || $source->cancelled_by !== null || $source->effective_to === null
+                || DB::table('leave_calendar_supersessions')->where('source_version_id', $versionId)->exists()) {
                 throw ValidationException::withMessages(['amendment' => 'Pilih versi disahkan dengan tempoh lengkap.']);
             }
             // Avoid duplicate active amendment drafts for this exact period.
@@ -96,6 +100,20 @@ class LeaveCalendarDraftController extends Controller
         return to_route('leave.calendar.drafts.index', ['version' => $newId])->with('success', 'Draf pindaan dicipta. Kalendar asal kekal berkuat kuasa.');
     }
 
+    public function activateAmendment(Request $request, int $versionId, \App\Services\Leave\CalendarAmendmentActivation $activation): RedirectResponse
+    {
+        abort_unless($request->user()->status === 'ACTIVE' && $request->user()->can('leave.calendar.manage')
+            && $request->user()->can('leave.reports.view'), 403);
+        $data = $request->validate([
+            'preview_token' => ['required', 'string', 'size:64'],
+            'acknowledge' => ['accepted'],
+            'reference' => ['required', 'string', 'max:100'],
+        ]);
+        $activation->activate($versionId, (int) $request->user()->getKey(), $data['preview_token'], trim($data['reference']));
+
+        return to_route('leave.calendar.drafts.index', ['version' => $versionId])->with('success', 'Pindaan kalendar diaktifkan. Versi asal dikekalkan sebagai sejarah.');
+    }
+
     public function impact(Request $request, int $versionId, \App\Services\Leave\CalendarImpactPreview $preview): JsonResponse
     {
         abort_unless($request->user()->status === 'ACTIVE' && $request->user()->can('leave.calendar.manage'), 403);
@@ -103,7 +121,9 @@ class LeaveCalendarDraftController extends Controller
         abort_unless($request->user()->can('leave.reports.view'), 403);
         $data = $request->validate(['page' => ['sometimes', 'integer', 'min:1']]);
 
-        return response()->json($preview->forDraft($versionId, (int) ($data['page'] ?? 1)), headers: ['Cache-Control' => 'private, no-store']);
+        $result = $preview->forDraft($versionId, (int) ($data['page'] ?? 1));
+
+        return response()->json($result, headers: ['Cache-Control' => 'private, no-store']);
     }
 
     public function storeVersion(Request $request): RedirectResponse

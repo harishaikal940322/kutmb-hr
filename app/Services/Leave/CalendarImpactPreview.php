@@ -16,7 +16,8 @@ class CalendarImpactPreview
         return DB::transaction(function () use ($versionId, $page): array {
             $draft = DB::table('leave_calendar_versions')->where('id', $versionId)->first();
             abort_if($draft === null, 404);
-            $empty = ['baseline' => null, 'added' => [], 'removed' => [], 'rows' => [], 'total' => 0, 'page' => 1, 'guard_count' => 0, 'reason' => null];
+            $empty = ['baseline' => null, 'added' => [], 'removed' => [], 'rows' => [], 'total' => 0, 'page' => 1, 'guard_count' => 0, 'reason' => null,
+                'activation_reason' => 'Pratonton sah diperlukan sebelum pengaktifan.', 'preview_token' => null];
             if ($draft->confirmed_at !== null || $draft->confirmed_by !== null || $draft->cancelled_at !== null
                 || $draft->cancelled_by !== null || $draft->effective_to === null || $draft->effective_to < $draft->effective_from) {
                 return [...$empty, 'reason' => 'Pilih draf aktif dengan tempoh mula dan tamat yang sah.'];
@@ -25,7 +26,8 @@ class CalendarImpactPreview
             $baselines = DB::table('leave_calendar_versions')->where('id', '<>', $versionId)
                 ->where('effective_from', '<=', $draft->effective_to)
                 ->where(fn ($query) => $query->whereNull('effective_to')->orWhere('effective_to', '>=', $draft->effective_from))
-                ->whereNotNull('confirmed_at')->get();
+                ->whereNotNull('confirmed_at')
+                ->whereNotIn('id', DB::table('leave_calendar_supersessions')->select('source_version_id'))->get();
             if ($baselines->count() !== 1) {
                 return [...$empty, 'reason' => 'Perbandingan pindaan memerlukan tepat satu kalendar asal disahkan. Versi baharu atau liputan bercampur tidak boleh dibandingkan dalam skop ini.'];
             }
@@ -69,8 +71,9 @@ class CalendarImpactPreview
                 ->whereBetween('snapshot.leave_date', [$draft->effective_from, $draft->effective_to])
                 ->where(fn ($query) => $query->whereNull('request.id')->orWhereNotIn('request.status', ['REJECTED', 'CANCELLED']))
                 ->distinct()->count('marker.request_key');
+            $assessment = app(CalendarAmendmentActivation::class)->assess($draft, $base, $guardCount, $changed !== []);
             $result = [...$empty, 'baseline' => ['id' => (int) $base->id, 'label' => $base->label, 'linked' => $lineage !== null],
-                'added' => $added, 'removed' => $removed, 'guard_count' => $guardCount];
+                'added' => $added, 'removed' => $removed, 'guard_count' => $guardCount, ...$assessment];
             if ($changed === []) {
                 return $result;
             }
@@ -108,13 +111,29 @@ class CalendarImpactPreview
                     in_array($row->status, ['WAITING_UNIT_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_FINAL', 'WAITING_SECRETARY_FINAL'], true) => 'recalculate_pending',
                     default => 'hr_review',
                 };
-                // Gross recorded units, not refundable units: partial cancellations and
-                // original omitted boundary dates require authoritative follow-up.
+                // Calculate gross proposed units for known ranges only; never interpret
+                // this as a refundable quantity or a posted balance.
+                $proposed = null;
+                if ($row->session_mode !== null) {
+                    try {
+                        $restoredUnits = 0;
+                        foreach ($removedWithin as $date) {
+                            $schedule = app(ConfirmedVersionLookup::class)->workingScheduleFor($date);
+                            if (in_array((int) (new \DateTimeImmutable($date))->format('N'), $schedule->working_weekdays, true)) {
+                                $restoredUnits += $row->session_mode === 'FULL' ? 2 : 1;
+                            }
+                        }
+                        $proposed = (int) $row->requested_units - $newHolidaySlots + $restoredUnits;
+                    } catch (\RuntimeException) {
+                        // Missing schedule coverage: no guessed calculation.
+                    }
+                }
                 return [
                     'key' => $row->request_key, 'status' => $row->status, 'type' => $row->leave_type,
                     'start' => $row->starts_on, 'end' => $row->ends_on,
                     'recorded_units' => (int) $row->requested_units, 'new_holiday_units' => $newHolidaySlots,
                     'removed_dates' => $removedWithin, 'action' => $action,
+                    'proposed_units' => $proposed,
                     'range_known' => $row->session_mode !== null,
                     'session_mode' => $row->session_mode,
                 ];

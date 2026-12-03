@@ -12,6 +12,7 @@ import CalendarImpactPanel from './CalendarImpactPanel.vue';
 type Version = {
     id: number; label: string; effective_from: string; effective_to: string | null;
     confirmed_at: string | null; confirmed_by: number | null; overlapping_ids: number[];
+    superseded_by: number | null;
     cancelled_at: string | null; cancelled_by: number | null;
 };
 type Day = {
@@ -26,7 +27,7 @@ const selectedId = ref<number | null>(props.versions.find(v => v.id === props.se
 const amendment = useForm({});
 const amendmentReason = computed(() => {
     const v = selected.value;
-    if (!v || !confirmed(v) || cancelled(v) || !v.effective_to) return 'Pilih versi disahkan dengan tempoh lengkap.';
+    if (!v || !confirmed(v) || cancelled(v) || !v.effective_to || v.superseded_by) return 'Pilih versi disahkan yang masih berkuat kuasa dengan tempoh lengkap.';
     if (props.versions.some(other => other.id !== v.id && other.effective_from === v.effective_from && other.effective_to === v.effective_to && !confirmed(other) && !cancelled(other))) return 'Draf aktif untuk tempoh ini sudah wujud.';
     return '';
 });
@@ -56,7 +57,7 @@ const primary = 'inline-flex min-h-10 items-center justify-center rounded-lg bg-
 const secondary = 'inline-flex min-h-9 items-center justify-center rounded-lg border border-input px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50';
 function cancelled(row: Version | Day) { return !!(row.cancelled_at || row.cancelled_by); }
 function confirmed(row: Version) { return !!(row.confirmed_at || row.confirmed_by); }
-function versionStatus(row: Version) { return cancelled(row) ? 'Dibatalkan' : confirmed(row) ? 'Disahkan (simulasi)' : 'Draf'; }
+function versionStatus(row: Version) { return cancelled(row) ? 'Dibatalkan' : row.superseded_by ? 'Diganti · Sejarah' : confirmed(row) ? 'Disahkan (simulasi)' : 'Draf'; }
 const selected = computed(() => props.versions.find(row => row.id === selectedId.value));
 const versionDays = computed(() => props.days.filter(day => day.calendar_version_id === selectedId.value));
 const editable = computed(() => !!selected.value && !confirmed(selected.value) && !cancelled(selected.value));
@@ -224,6 +225,7 @@ function submit() {
                             <li>1. Versi draf direkodkan.</li><li>2. Semak semua cuti umum dan pautan cuti gantian.</li><li>3. {{ confirmed(selected)?'Pengesahan simulasi direkodkan; versi terkunci.':'Sahkan kelengkapan data dan jalankan pengesahan simulasi.' }}</li>
                         </ol>
                         <p v-if="selected.confirmed_at" class="text-sm text-muted-foreground">Disahkan: {{ selected.confirmed_at }} · ID pegawai {{ selected.confirmed_by }}</p>
+                        <p v-if="selected.superseded_by" class="text-sm text-muted-foreground">Versi ini diganti oleh kalendar #{{ selected.superseded_by }}. Rekod asal kekal sebagai sejarah.</p>
                         <div v-if="confirmed(selected)" class="space-y-2 rounded-lg border border-border p-3">
                             <h4 class="font-semibold">Pinda kalendar disahkan</h4>
                             <p class="text-xs text-muted-foreground">Cipta salinan draf untuk menyunting tarikh. Versi asal dan semua rekod cuti kekal tanpa perubahan.</p>

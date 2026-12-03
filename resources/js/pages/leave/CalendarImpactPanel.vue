@@ -1,20 +1,32 @@
 <script setup lang="ts">
 import CompactTablePagination from '@/components/CompactTablePagination.vue';
+import { useForm } from '@inertiajs/vue3';
 import { onMounted, onUnmounted, ref } from 'vue';
 
 type Impact = {
     key: string; status: string; type: string; start: string; end: string;
     recorded_units: number; new_holiday_units: number; removed_dates: string[]; action: string;
-    range_known: boolean; session_mode: string | null;
+    range_known: boolean; session_mode: string | null; proposed_units: number | null;
 };
 type Preview = { baseline: { id: number; label: string; linked: boolean } | null; added: string[]; removed: string[];
-    rows: Impact[]; total: number; page: number; guard_count: number; reason: string | null };
+    rows: Impact[]; total: number; page: number; guard_count: number; reason: string | null;
+    activation_reason: string | null; preview_token: string | null };
 const props = defineProps<{ versionId: number }>();
 const data = ref<Preview | null>(null);
 const busy = ref(false);
 const error = ref('');
 const page = ref(1);
 let controller: AbortController | undefined;
+const activation = useForm({ preview_token: '', reference: '', acknowledge: false });
+function activate() {
+    if (!data.value?.preview_token || data.value.activation_reason || !activation.acknowledge || !activation.reference.trim() || activation.processing) return;
+    activation.preview_token = data.value.preview_token;
+    activation.post(`/leave/calendar-drafts/${props.versionId}/activate-amendment`, {
+        preserveScroll: true, errorBag: 'calendar-activation',
+        onSuccess: () => { activation.reset(); void load(); },
+        onError: () => { activation.acknowledge = false; },
+    });
+}
 const actionLabels: Record<string, string> = {
     history: 'Kekalkan sejarah', defer: 'Tunggu pembatalan', hr_review: 'Semakan HR',
     recalculate_draft: 'Kira semula semasa pindaan', recalculate_pending: 'Kira semula tempahan & hierarki',
@@ -32,6 +44,7 @@ async function load(next = 1) {
     busy.value = true;
     error.value = '';
     data.value = null;
+    activation.acknowledge = false;
     try {
         const response = await fetch(`/leave/calendar-drafts/${props.versionId}/impact?page=${next}`, {
             headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: current.signal,
@@ -73,14 +86,14 @@ onUnmounted(() => controller?.abort());
                 <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Calon permohonan terjejas">
                     <table class="w-full min-w-[52rem] text-left text-sm">
                         <thead class="bg-secondary text-secondary-foreground"><tr>
-                            <th scope="col" class="px-3 py-2">Permohonan</th><th scope="col" class="px-3 py-2">Status</th><th scope="col" class="px-3 py-2">Julat direkod</th><th scope="col" class="px-3 py-2">Hari direkod</th><th scope="col" class="px-3 py-2">Hari jatuh cuti baharu</th><th scope="col" class="px-3 py-2">Tarikh cuti dibuang</th><th scope="col" class="px-3 py-2">Tindakan diperlukan</th>
+                            <th scope="col" class="px-3 py-2">Permohonan</th><th scope="col" class="px-3 py-2">Status</th><th scope="col" class="px-3 py-2">Julat direkod</th><th scope="col" class="px-3 py-2">Hari direkod / cadangan</th><th scope="col" class="px-3 py-2">Hari jatuh cuti baharu</th><th scope="col" class="px-3 py-2">Tarikh cuti dibuang</th><th scope="col" class="px-3 py-2">Tindakan diperlukan</th>
                         </tr></thead>
                         <tbody class="divide-y divide-border">
                             <tr v-for="row in data.rows" :key="row.key">
                                 <th scope="row" class="px-3 py-2 font-medium">{{ row.key }}<span class="block text-xs text-muted-foreground">{{ row.type }}</span></th>
                                 <td class="px-3 py-2">{{ statusLabels[row.status] ?? row.status }}</td>
                                 <td class="px-3 py-2 whitespace-nowrap">{{ row.start }}<span class="block text-xs text-muted-foreground">{{ row.end }}</span><span class="block text-xs text-muted-foreground">{{ row.range_known ? 'Julat asal · ' + row.session_mode : 'Julat sesi sahaja · rekod lama' }}</span></td>
-                                <td class="px-3 py-2 tabular-nums">{{ row.recorded_units / 2 }}</td><td class="px-3 py-2 tabular-nums">{{ row.new_holiday_units / 2 }}</td>
+                                <td class="px-3 py-2 tabular-nums">{{ row.recorded_units / 2 }} → {{ row.proposed_units === null ? 'Semak' : row.proposed_units / 2 }}</td><td class="px-3 py-2 tabular-nums">{{ row.new_holiday_units / 2 }}</td>
                                 <td class="px-3 py-2 text-xs">{{ row.removed_dates.join(', ') || '—' }}</td>
                                 <td class="px-3 py-2">{{ actionLabels[row.action] ?? 'Semakan HR' }}</td>
                             </tr>
@@ -91,10 +104,19 @@ onUnmounted(() => controller?.abort());
                 <CompactTablePagination label="Halaman calon semakan" :total="data.total" :page="page" :page-size="10" :busy="busy" @change="load" />
             </div>
             <p class="text-xs text-muted-foreground">Pratonton menggunakan julat asal jika tersedia, atau julat sesi untuk rekod lama. Ini bukan jumlah refund. Rekod lama tanpa julat asal, pembatalan separa, penggunaan sebenar dan sumber baki perlu disahkan sebelum pengiraan muktamad. Guard turut mengambil kira sejarah versi; jumlahnya boleh berbeza daripada calon semakan.</p>
-            <div class="space-y-1 rounded-lg border border-border p-3">
-                <button type="button" disabled class="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">Laksanakan rekonsiliasi</button>
-                <p class="text-xs text-muted-foreground">Belum tersedia: pengaktifan pindaan, pengiraan semula reservation, hierarki, notifikasi dan pelarasan baki belum diintegrasikan. Versi asal tidak berubah.</p>
-            </div>
+            <form class="space-y-3 rounded-lg border border-border p-3" @submit.prevent="activate">
+                <h4 class="font-semibold">Pengaktifan pindaan</h4>
+                <p class="text-xs text-muted-foreground">Pindaan hanya boleh diaktifkan apabila semakan tidak menemukan konflik rekod aktif. Versi asal dan sejarah dikekalkan.</p>
+                <p v-if="data.activation_reason" class="text-sm text-muted-foreground" role="status">{{ data.activation_reason }}</p>
+                <label class="grid gap-1 text-sm">Rujukan pengesahan HR
+                    <input v-model="activation.reference" maxlength="100" :disabled="!!data.activation_reason || activation.processing" class="min-h-10 rounded-lg border border-input bg-background px-3" />
+                </label>
+                <label class="flex items-start gap-2 text-sm"><input v-model="activation.acknowledge" type="checkbox" :disabled="!!data.activation_reason || activation.processing" class="mt-1" /> Saya mengesahkan draf, rujukan dan hasil semakan ini.</label>
+                <p v-for="message in activation.errors" :key="message" class="text-sm text-destructive" role="alert">{{ message }}</p>
+                <button type="submit" :disabled="!!data.activation_reason || !data.preview_token || !activation.reference.trim() || !activation.acknowledge || activation.processing" class="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{{ activation.processing ? 'Mengaktifkan…' : 'Aktifkan pindaan' }}</button>
+                <p v-if="!data.activation_reason && (!activation.reference.trim() || !activation.acknowledge)" class="text-xs text-muted-foreground">Isi rujukan dan tandakan pengesahan dahulu.</p>
+                <p class="text-xs text-muted-foreground">Rekonsiliasi yang mengubah reservation, hierarki atau ledger masih belum tersedia; butang kekal dikunci untuk rekod terjejas.</p>
+            </form>
         </template>
     </section>
 </template>

@@ -96,6 +96,12 @@ class ConfirmedVersionLookup
                 $confirmed[] = $version;
             }
         }
+        if ($table === 'leave_calendar_versions') {
+            // Preserve all historical confirmations; resolve only the unsuperseded leaf.
+            $retired = DB::table('leave_calendar_supersessions')->whereIn('source_version_id', array_map(fn ($version) => $version->id, $confirmed))
+                ->pluck('source_version_id')->map(fn ($id): int => (int) $id)->all();
+            $confirmed = array_values(array_filter($confirmed, fn ($version): bool => ! in_array((int) $version->id, $retired, true)));
+        }
         if (count($confirmed) !== 1) {
             throw new RuntimeException('Exactly one confirmed version is required.');
         }
