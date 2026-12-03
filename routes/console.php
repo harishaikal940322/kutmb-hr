@@ -21,6 +21,10 @@ Artisan::command('leave:correction-expiry', function () {
         $this->error('Correction automation is disabled.');
         return 1;
     }
+    if (\Illuminate\Support\Facades\DB::getDatabaseName() !== 'kutmb_hr_dev') {
+        $this->error('Correction automation requires the verified synthetic kutmb_hr_dev database.');
+        return 1;
+    }
     $service = app(\App\Services\Leave\CorrectionExpiryService::class);
     $counts = [];
     $failed = false;
