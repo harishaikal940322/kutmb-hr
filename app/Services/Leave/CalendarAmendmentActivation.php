@@ -27,6 +27,7 @@ class CalendarAmendmentActivation
 
         return ['activation_reason' => $reason, 'preview_token' => $reason === null ? $this->fingerprint($draft, $base, [$pending['plans'],$pending['approved_plans'],$pending['review_plans'],$pending['deadline_plans']]) : null,
             'pending_reconciliation_count' => count(array_filter($pending['plans'], fn ($plan) => $plan['old'] !== $plan['new'])),
+            'pending_primary_year_changes' => count(array_filter($pending['plans'], fn ($plan) => $plan['old_primary_year'] !== $plan['primary_year'])),
             'deadline_reconciliation_count' => count($pending['deadline_plans']),
             'deadline_changes' => array_map(fn ($plan) => ['key' => $plan['request_key'], 'before' => $plan['old_due'], 'after' => $plan['new_due'],
                 'reminder_before' => $plan['old_reminder'], 'reminder_after' => $plan['new_reminder']], $pending['deadline_plans']),

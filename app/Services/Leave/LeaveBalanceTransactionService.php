@@ -436,10 +436,10 @@ class LeaveBalanceTransactionService
                 }
                 $case = $this->assertCalendarCase($calendarCaseId, $actorId, $employee);
                 if ((int) $case->old_reservation_id !== $reservationId
-                    || (int) $reservation->leave_year !== (int) now('Asia/Kuala_Lumpur')->format('Y')
+                    || ! in_array((int) $reservation->leave_year, [(int) now('Asia/Kuala_Lumpur')->format('Y'), (int) now('Asia/Kuala_Lumpur')->format('Y') + 1], true)
                     || DB::table('leave_active_slots')->where('reservation_id', $reservationId)
                         ->where('leave_date', '<=', now('Asia/Kuala_Lumpur')->toDateString())->exists()) {
-                    throw new DomainException('Only the authorized future current-year reservation may be recalculated.');
+                    throw new DomainException('Only the authorized future current/next-year reservation may be recalculated.');
                 }
             } elseif ($calendarCaseId !== null) {
                 throw new DomainException('Calendar case cannot authorize another release reason.');
@@ -1362,6 +1362,9 @@ class LeaveBalanceTransactionService
             ->join('leave_requests as r', 'r.id', '=', 'c.request_id')
             ->join('leave_request_revisions as old', 'old.id', '=', 'c.old_revision_id')
             ->join('leave_calendar_supersessions as s', 's.replacement_version_id', '=', 'c.calendar_version_id')
+            ->join('leave_annual_accounts as new_annual', 'new_annual.id', '=', 'c.annual_account_id')
+            ->join('leave_tabung_accounts as source_tabung', 'source_tabung.id', '=', 'c.tabung_account_id')
+            ->whereColumn('new_annual.employee_id', 'r.employee_id')->whereColumn('source_tabung.employee_id', 'r.employee_id')
             ->where('c.id', $caseId)->where('c.actor_id', $actorId)->where('s.activated_by', $actorId)
             ->where('r.employee_id', $employee->id)->whereColumn('old.revision', 'r.current_revision')
             ->whereColumn('old.request_id', 'r.id')->whereColumn('old.reservation_id', 'c.old_reservation_id')

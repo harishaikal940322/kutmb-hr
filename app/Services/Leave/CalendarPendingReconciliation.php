@@ -9,7 +9,7 @@ use DomainException;
 use Illuminate\Support\Facades\DB;
 use stdClass;
 
-/** Future pending AL with a current-year primary account, including bounded cross-year ranges. */
+/** Future pending AL, including current/next-year primary account changes. */
 class CalendarPendingReconciliation
 {
     private const PENDING = ['WAITING_UNIT_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_FINAL', 'WAITING_SECRETARY_FINAL'];
@@ -122,7 +122,7 @@ class CalendarPendingReconciliation
             if ($row->leave_type !== 'AL' || ! in_array($row->status, self::PENDING, true)
                 || (int) $row->current_step_order < 1 || (bool) $row->attendance_review_required
                 || $row->starts_on <= $today
-                || substr($row->starts_on, 0, 4) !== $year
+                || ! in_array((int) substr($row->starts_on, 0, 4), [(int) $year, (int) $year + 1], true)
                 || ! in_array((int) substr($row->ends_on, 0, 4), [(int) $year, (int) $year + 1], true)
                 || ! in_array($row->session_mode, ['FULL','AM','PM'], true)) {
                 return [...$empty, 'reason' => 'Permohonan melibatkan penggunaan sebenar, EL, status atau julat luar skop. Semakan HR diperlukan.'];
@@ -138,7 +138,7 @@ class CalendarPendingReconciliation
             $reservation = DB::table('leave_reservations')->where('id', $row->reservation_id)->where('status', 'ACTIVE')->first();
             if ($reservation === null || (int) $reservation->employee_id !== (int) $row->employee_id
                 || $reservation->request_key !== $row->request_key || (int) $reservation->revision !== (int) $row->revision
-                || (string) $reservation->leave_year !== $year) {
+                || ! in_array((int) $reservation->leave_year, [(int) $year, (int) $year + 1], true)) {
                 return [...$empty, 'reason' => 'Reservation aktif tidak konsisten.'];
             }
             $old = DB::table('leave_request_days')->where('revision_id', $row->revision_id)->orderBy('leave_date')->orderBy('session_code')
@@ -164,13 +164,24 @@ class CalendarPendingReconciliation
                 return [...$empty, 'reason' => 'Jadual bekerja tidak lengkap.'];
             }
             if (count($old) !== (int) $reservation->requested_units || $old === []
+                || (int) substr($old[0]['date'], 0, 4) !== (int) $reservation->leave_year
+                || collect($old)->contains(fn ($slot) => $slot['date'] <= $today)
                 || ($new === [] && array_diff(array_column($old, 'date'), $holidays) !== [])) {
                 return [...$empty, 'reason' => 'Rekod asal tidak lengkap atau sebab sifar sesi tidak dapat disahkan.'];
             }
-            if ($new !== [] && substr($new[0]['date'], 0, 4) !== $year) {
-                return [...$empty, 'reason' => 'Pindaan mengalihkan semua sesi kepada tahun hadapan. Pemetaan akaun utama baharu diperlukan.'];
+            $primaryYear = $new === [] ? (int) $reservation->leave_year : (int) substr($new[0]['date'], 0, 4);
+            $primaryAccounts = DB::table('leave_annual_accounts')->where('employee_id', $row->employee_id)
+                ->where('leave_year', $primaryYear)->pluck('id');
+            if ($primaryAccounts->count() !== 1) {
+                return [...$empty, 'reason' => $row->request_key.': Akaun AL bagi tahun sesi pertama tidak lengkap.'];
             }
-            $plans[] = ['request' => (array) $row, 'annual_id' => (int) $reservation->annual_account_id,
+            $primaryId = (int) $primaryAccounts->first();
+            if ($new === [] && $primaryId !== (int) $reservation->annual_account_id) {
+                return [...$empty, 'reason' => 'Akaun asal pembatalan sifar hari tidak sepadan.'];
+            }
+            // The old reservation preserves its account. The case account authorizes the new reservation.
+            $plans[] = ['request' => (array) $row, 'annual_id' => $primaryId, 'primary_year' => $primaryYear,
+                'old_annual_id' => (int) $reservation->annual_account_id, 'old_primary_year' => (int) $reservation->leave_year,
                 'tabung_id' => (int) $reservation->tabung_account_id, 'old' => $old, 'new' => $new, 'support_history' => $supportHistory];
         }
         try { $approved=app(CalendarApprovedReconciliation::class)->project($approved); }
@@ -227,8 +238,11 @@ class CalendarPendingReconciliation
             }
             $number = (int) $r['revision'] + 1;
             $reservation = $balance->reserve($actorId, $r['request_key'], $number, $plan['annual_id'], $plan['tabung_id'], $plan['new'], $key.':reserve', null, $caseId);
+            if ((int) $reservation['leave_year'] !== $plan['primary_year']) {
+                throw new DomainException('Tahun sumber reservation baharu tidak sepadan.');
+            }
             $revisionId = DB::table('leave_request_revisions')->insertGetId([
-                'request_id' => $r['id'], 'revision' => $number, 'leave_year' => (int) substr($r['starts_on'], 0, 4),
+                'request_id' => $r['id'], 'revision' => $number, 'leave_year' => $plan['primary_year'],
                 'requested_units' => count($plan['new']), 'reason' => $r['reason'], 'reservation_id' => $reservation['reservation_id'],
                 'created_by' => $actorId, 'created_at' => now(), 'is_short_notice_emergency' => $r['is_short_notice_emergency'],
                 'notice_working_days_min' => $r['notice_working_days_min'], 'notice_working_days_max' => $r['notice_working_days_max'],
@@ -249,7 +263,9 @@ class CalendarPendingReconciliation
                 'status' => app(LeaveWorkflowTransitionPlanner::class)->statusForStage($route[0]['stage_code']), 'updated_at' => now(),
             ]);
             $this->notify($caseId, (int) $r['requester_user_id'], 'CALENDAR_RECALCULATED', $r['request_key'],
-                'Jumlah cuti anda dikira semula daripada '.(count($plan['old']) / 2).' kepada '.(count($plan['new']) / 2).' hari selepas pindaan kalendar. Semak Permohonan Saya.');
+                'Jumlah cuti anda dikira semula daripada '.(count($plan['old']) / 2).' kepada '.(count($plan['new']) / 2).' hari selepas pindaan kalendar.'
+                .($plan['old_primary_year'] !== $plan['primary_year'] ? ' Tahun akaun utama berubah daripada '.$plan['old_primary_year'].' kepada '.$plan['primary_year'].'.' : '')
+                .' Semak Permohonan Saya.');
             $this->notify($caseId, (int) $route[0]['assignee_user_id'], 'CALENDAR_ACTION_REQUIRED', $r['request_key'],
                 'Permohonan cuti telah dikira semula selepas pindaan kalendar. Semak tindakan dalam Sokongan & Kelulusan.');
             $previousRecipients = DB::table('leave_effective_approval_steps')->where('revision_id', $r['revision_id'])
