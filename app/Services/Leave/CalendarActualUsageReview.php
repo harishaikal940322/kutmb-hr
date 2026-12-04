@@ -19,7 +19,8 @@ class CalendarActualUsageReview
         }
         $today = now('Asia/Kuala_Lumpur')->toDateString();
         $original = array_values(array_filter($snapshot['slots'], fn ($slot) =>
-            $slot['leave_date'] < $today && $slot['status'] === 'COMMITTED'));
+            $slot['leave_date'] < $today && $slot['status'] === 'COMMITTED'
+                && in_array($slot['leave_date'],$snapshot['added_dates'],true)));
         if ($original === []) return $blocked('Tiada sesi asal COMMITTED pada hari yang telah berlalu. Sesi hari ini boleh disemak selepas tamat hari.');
         $reservationQuery = DB::table('leave_reservations')->where('id', $snapshot['reservation_id']);
         if ($lock) $reservationQuery->lockForUpdate();

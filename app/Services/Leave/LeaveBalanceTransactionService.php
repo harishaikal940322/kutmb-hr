@@ -728,13 +728,14 @@ class LeaveBalanceTransactionService
      * reservation. Original allocation/debit totals are never rewritten.
      */
     /** Internal read-only proof check. Callers authorize and lock the employee/request/accounts first. */
-    public function verifiedCalendarCancellationEvidence(object $reservation, object $revision, Collection $allocations, ?int $currentPartialId = null, bool $afterEnd = false): array
+    public function verifiedCalendarCancellationEvidence(object $reservation, object $revision, Collection $allocations, ?int $currentPartialId = null, bool $afterEnd = false, bool $forUsage = false, bool $lock = true): array
     {
         $this->assertLocal();
-        if (DB::transactionLevel() < 1) throw new DomainException('Semakan sumber memerlukan transaksi.');
+        if ($lock && DB::transactionLevel() < 1) throw new DomainException('Semakan sumber memerlukan transaksi.');
+        if (!$lock && !$forUsage) throw new DomainException('Semakan pembatalan memerlukan lock transaksi.');
         $result = ['annual' => [], 'tabung' => [], 'debits' => [], 'allocation_ids' => [], 'unposted_annual' => []];
-        $cases = DB::table('leave_calendar_approved_refunds')->where('reservation_id', $reservation->id)->lockForUpdate()->get();
-        $commitment = DB::table('leave_annual_commitments')->where('reservation_id', $reservation->id)->lockForUpdate()->first();
+        $cases = DB::table('leave_calendar_approved_refunds')->where('reservation_id', $reservation->id)->when($lock, fn($q)=>$q->lockForUpdate())->get();
+        $commitment = DB::table('leave_annual_commitments')->where('reservation_id', $reservation->id)->when($lock, fn($q)=>$q->lockForUpdate())->first();
         $commitmentProof = ['units'=>0,'allocation_ids'=>[],'slot_ids'=>[]];
         if ($commitment !== null) {
             $proof = $commitmentProof = app(CalendarCommitmentEvidence::class)->inspect($commitment);
@@ -746,7 +747,7 @@ class LeaveBalanceTransactionService
                         ->when($currentPartialId !== null, fn ($q) => $q->where('id', '<>', $currentPartialId))->exists()) {
                     throw new DomainException('Bukti komitmen dan kes pembatalan bersaing memerlukan rekonsiliasi HR.');
                 }
-                $slots = DB::table('leave_active_slots')->where('reservation_id', $reservation->id)->lockForUpdate()->get();
+                $slots = DB::table('leave_active_slots')->where('reservation_id', $reservation->id)->when($lock, fn($q)=>$q->lockForUpdate())->get();
                 $byDate = $slots->keyBy(fn ($slot) => $slot->leave_date.':'.$slot->session_code);
                 if ($slots->count() !== $allocations->count()) throw new DomainException('Pemetaan sesi komitmen tidak lengkap.');
                 foreach ($allocations as $allocation) {
@@ -775,7 +776,7 @@ class LeaveBalanceTransactionService
             && $allocations->every(fn($a)=>$a->allocation_bucket==='ANNUAL'
                 && in_array((int)$a->leave_year, [(int)$reservation->leave_year, (int)$reservation->leave_year+1], true)
                 && (int)$a->leave_year <= $year);
-        if ((!$historicalMixed && ((int) $reservation->leave_year !== $year
+        if ((!$forUsage && !$historicalMixed && ((int) $reservation->leave_year !== $year
             || (!$mixed && $allocations->contains(fn ($a) => (int) $a->leave_year !== $year))
             || DB::table('leave_annual_year_closes')->where('annual_account_id', $reservation->annual_account_id)->exists()
             || ($commitment !== null && !$mixed)))
@@ -792,7 +793,7 @@ class LeaveBalanceTransactionService
             ->get(['f.slot_id', 'f.allocation_id', 'f.refund_id', 'f.refund_entry_id', 'e.reverses_entry_id',
                 'e.annual_account_id', 'e.tabung_account_id', 'e.source_year', 'e.kind', 'e.signed_half_day_units',
                 'e.balance_operation_id']);
-        $slots = DB::table('leave_active_slots')->where('reservation_id', $reservation->id)->lockForUpdate()->get();
+        $slots = DB::table('leave_active_slots')->where('reservation_id', $reservation->id)->when($lock, fn($q)=>$q->lockForUpdate())->get();
         $revisionId = DB::table('leave_request_revisions')->where('reservation_id', $reservation->id)
             ->where('request_id', $revision->request_id)->where('revision', $revision->revision)->value('id');
         if ($revisionId === null || $slots->count() !== $allocations->count()
@@ -811,7 +812,7 @@ class LeaveBalanceTransactionService
                 if($f!==null||$slot===null||$slot->status!=='RELEASED'||!in_array((int)$slot->id,$commitmentProof['slot_ids'],true))throw new DomainException('Sesi komitmen tidak boleh mempunyai refund debit.');
                 continue;
             }
-            if (($mixed || $historicalMixed) && $f!==null && (int)$allocation->annual_account_id===(int)$commitment->annual_account_id)throw new DomainException('Refund sesi komitmen yang telah diposting selepas pengurangan memerlukan bukti tambahan.');
+            if (!$forUsage && ($mixed || $historicalMixed) && $f!==null && (int)$allocation->annual_account_id===(int)$commitment->annual_account_id)throw new DomainException('Refund sesi komitmen yang telah diposting selepas pengurangan memerlukan bukti tambahan.');
             if ($slot === null || (int) $slot->employee_id !== (int) $reservation->employee_id
                 || ($f === null && $slot->status !== 'COMMITTED')
                 || ($f !== null && ($slot->status !== 'RELEASED' || (int) $f->slot_id !== (int) $slot->id))) {

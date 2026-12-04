@@ -46,10 +46,10 @@ class CalendarUsageRefundService
             throw new DomainException('Reservation asal tidak sepadan.');
         }
         $commitment = DB::table('leave_annual_commitments')->where('reservation_id',$reservation->id)->first();
-        if ($commitment !== null && $commitment->status !== 'SETTLED') throw new DomainException('Komitmen belum diposting perlu diselesaikan dahulu.');
+        if ($commitment !== null && !in_array($commitment->status,['SETTLED','CANCELLED'],true)) throw new DomainException('Komitmen belum diposting perlu diselesaikan dahulu.');
         $annualIds = DB::table('leave_reservation_slot_allocations')->where('reservation_id',$reservation->id)
             ->whereNotNull('annual_account_id')->distinct()->pluck('annual_account_id')->all();
-        $annualIds = array_values(array_unique([...$annualIds, (int) $reservation->annual_account_id]));
+        $annualIds = array_values(array_unique(array_map('intval',[...$annualIds, (int) $reservation->annual_account_id])));
         $accountQuery = DB::table('leave_annual_accounts')->whereIn('id',$annualIds)->orderBy('id');
         $tabungQuery = DB::table('leave_tabung_accounts')->where('id',$reservation->tabung_account_id);
         if ($lock) { $accountQuery->lockForUpdate(); $tabungQuery->lockForUpdate(); }
@@ -69,17 +69,27 @@ class CalendarUsageRefundService
         if ($slots->count() !== (int) $reservation->requested_units
             || $slots->count() !== DB::table('leave_reservation_slot_allocations')->where('reservation_id',$reservation->id)->count()
             || $slots->count() !== DB::table('leave_active_slots')->where('reservation_id',$reservation->id)->count()
-            || $slots->count() !== DB::table('leave_request_days')->where('revision_id',$snapshot['revision_id'])->count()
-            || $slots->contains(fn ($s) => $s->status !== 'COMMITTED')
-            || DB::table('leave_calendar_approved_refunds')->where('reservation_id',$reservation->id)->exists()) {
-            throw new DomainException('Sesi asal tidak lengkap atau pernah dipulangkan. Kes refund terdahulu perlu direkonsiliasi berasingan.');
+            || $slots->count() !== DB::table('leave_request_days')->where('revision_id',$snapshot['revision_id'])->count()) {
+            throw new DomainException('Pemetaan semua sesi asal tidak lengkap.');
+        }
+        $allocations=DB::table('leave_reservation_slot_allocations')->where('reservation_id',$reservation->id)
+            ->orderBy('id')->when($lock,fn($q)=>$q->lockForUpdate())->get();
+        $prior=app(LeaveBalanceTransactionService::class)->verifiedCalendarCancellationEvidence(
+            $reservation,(object)['request_id'=>$requestId,'revision'=>$snapshot['revision']],$allocations,forUsage:true,lock:$lock);
+        foreach($slots as $slot){
+            $released=in_array((int)$slot->allocation_id,$prior['allocation_ids'],true);
+            if($slot->status!==($released?'RELEASED':'COMMITTED'))throw new DomainException('Sesi telah berubah tanpa bukti refund atau pengurangan komitmen yang sah.');
         }
         $action = DB::table('leave_calendar_review_actions')->where('case_id',$caseId)->where('action','VERIFY_USAGE')->orderByDesc('id')->first();
         if ($action === null || (int) $action->observed_revision !== (int) $snapshot['revision']) throw new DomainException('Rekod pengesahan penggunaan sebenar dahulu.');
         $findings = DB::table('leave_calendar_usage_findings')->where('action_id',$action->id)->orderBy('slot_id')->get()->keyBy('slot_id');
-        $affected = $slots->filter(fn ($s) => in_array($s->leave_date,$snapshot['added_dates'],true))->values();
+        // A later review may include previously released sessions in its immutable snapshot.
+        // They are historical evidence, not candidates for a second refund.
+        $snapshotActive=collect($snapshot['slots'])->where('status','COMMITTED')->keyBy('id');
+        $affected = $slots->filter(fn ($s) => $s->status==='COMMITTED' && in_array($s->leave_date,$snapshot['added_dates'],true))->values();
         if ($affected->isEmpty() || $affected->count() !== $findings->count()
-            || $affected->count() !== count($snapshot['slots']) || $affected->contains(fn ($s) => $s->leave_date >= $today)) {
+            || $affected->count() !== $snapshotActive->count()
+            || $affected->contains(fn ($s) => $s->leave_date >= $today || !$snapshotActive->has($s->slot_id))) {
             throw new DomainException('Semua sesi terjejas mesti telah berlalu dan mempunyai dapatan HR terkini.');
         }
         $groups = []; $refunds = []; $used = 0;
@@ -94,7 +104,7 @@ class CalendarUsageRefundService
             }
             $key = $annual ? 'A:'.$s->annual_account_id : 'T:'.$s->source_year;
             $groups[$key] = ($groups[$key] ?? 0) + 1;
-            if (! in_array($s->leave_date,$snapshot['added_dates'],true)) continue;
+            if ($s->status!=='COMMITTED' || !in_array($s->leave_date,$snapshot['added_dates'],true)) continue;
             $f = $findings->get($s->slot_id);
             try {
                 $cal = $this->lookup->calendarFor($s->leave_date);
@@ -113,24 +123,50 @@ class CalendarUsageRefundService
         }
         $event = DB::table('leave_reservation_events')->where('reservation_id',$reservation->id)->where('event_code','COMMITTED')->first();
         if ($event === null) throw new DomainException('Debit asal tidak ditemui.');
+        if (array_sum(array_filter($groups,fn($k)=>str_starts_with($k,'A:'),ARRAY_FILTER_USE_KEY)) !== (int)$reservation->annual_units
+            || array_sum($groups) !== (int)$reservation->requested_units
+            || array_sum($groups) !== (int)$reservation->annual_units + (int)$reservation->tabung_units) {
+            throw new DomainException('Jumlah sumber asal tidak sepadan.');
+        }
+        if($commitment!==null){
+            $id=(int)$commitment->annual_account_id;$key='A:'.$id;
+            $removed=$prior['unposted_annual'][$id]??0;$net=(int)$commitment->units-$removed;
+            if(($groups[$key]??0)!==(int)$commitment->units||$net<0
+                ||(int)$commitment->approval_operation_id!==(int)$event->balance_operation_id)throw new DomainException('Komitmen asal tidak sepadan.');
+            if($commitment->status==='SETTLED'&&$net>0
+                && DB::table('leave_ledger_entries')->where('id',$commitment->settled_ledger_entry_id)
+                    ->where('annual_account_id',$id)->where('balance_operation_id',$event->balance_operation_id)
+                    ->where('kind','approved_leave_use')->where('signed_half_day_units',-$net)->exists()){
+                $groups[$key]=$net;
+            }elseif($commitment->status==='CANCELLED'&&$net===0&&$removed>0){
+                unset($groups[$key]);
+            }else throw new DomainException('Debit komitmen efektif tidak dapat disahkan.');
+        }
         $entries = DB::table('leave_ledger_entries')->where('balance_operation_id',$event->balance_operation_id)->where('kind','approved_leave_use')->orderBy('id')->get();
         if ($entries->count() !== count($groups)) throw new DomainException('Debit asal tidak lengkap.');
         $amounts = []; $debits = []; $annualUnits = 0; $tabungUnits = 0;
+        $priorDebits=$prior['debits'];
         foreach ($groups as $key=>$units) {
             $annual = str_starts_with($key,'A:'); $id=(int)substr($key,2);
             $matches=$entries->filter(fn($e)=>$annual?((int)$e->annual_account_id===$id&&$e->tabung_account_id===null&&$e->source_year===null)
                 :((int)$e->tabung_account_id===(int)$tabung->id&&$e->annual_account_id===null&&(int)$e->source_year===$id));
             $debit=$matches->first();
-            if($matches->count()!==1 || (int)$debit->signed_half_day_units!==-$units || $debit->reverses_entry_id!==null
-                || DB::table('leave_ledger_entries')->where('reverses_entry_id',$debit->id)->exists()) throw new DomainException('Debit asal atau reversal terdahulu tidak sepadan.');
+            if($matches->count()!==1 || (int)$debit->signed_half_day_units!==-$units || $debit->reverses_entry_id!==null) throw new DomainException('Debit asal tidak sepadan.');
+            $expected=$priorDebits[(int)$debit->id]??[];
+            $reversals=DB::table('leave_ledger_entries')->where('reverses_entry_id',$debit->id)->orderBy('id')->when($lock,fn($q)=>$q->lockForUpdate())->get();
+            if($reversals->count()!==count($expected) || $reversals->contains(fn($e)=>
+                $e->kind!=='approved_leave_calendar_refund'||(int)$e->signed_half_day_units!==($expected[(int)$e->id]??0)
+                ||$e->annual_account_id!=$debit->annual_account_id||$e->tabung_account_id!=$debit->tabung_account_id||$e->source_year!=$debit->source_year))
+                throw new DomainException('Reversal terdahulu tidak mempunyai bukti sesi sepadan.');
+            unset($priorDebits[(int)$debit->id]);
             $debits[$key]=(int)$debit->id;
             $amount=count(array_filter($refunds,fn($s)=>$s['group']===$key));
+            if(array_sum($expected)+$amount>$units)throw new DomainException('Refund baharu melebihi baki debit asal.');
             if($amount===0)continue;
             $amounts[$key]=$amount;
             if($annual)$annualUnits+=$amount;else $tabungUnits+=$amount;
         }
-        if (array_sum(array_filter($groups,fn($k)=>str_starts_with($k,'A:'),ARRAY_FILTER_USE_KEY)) !== (int)$reservation->annual_units
-            || array_sum($groups) !== (int)$reservation->annual_units + (int)$reservation->tabung_units) throw new DomainException('Jumlah sumber asal tidak sepadan.');
+        if($priorDebits!==[] || $annualUnits+$tabungUnits!==count($refunds))throw new DomainException('Bukti reversal atau sumber refund tidak sepadan dengan debit asal.');
         $tabungBefore=(int)DB::table('leave_ledger_entries')->where('tabung_account_id',$tabung->id)->sum('signed_half_day_units');
         $historical=[];$tabungBurn=0;$cap=null;
         foreach($amounts as $key=>$units) {
@@ -160,7 +196,7 @@ class CalendarUsageRefundService
         }
         return ['case_id'=>$caseId,'version'=>$version,'revision_id'=>(int)$snapshot['revision_id'],'reservation_id'=>(int)$reservation->id,
             'employee_id'=>(int)$reservation->employee_id,'tabung_id'=>(int)$tabung->id,'verification_id'=>(int)$action->id,
-            'refunds'=>$refunds,'amounts'=>$amounts,'debits'=>$debits,'annual_units'=>$annualUnits,'tabung_units'=>$tabungUnits,
+            'refunds'=>$refunds,'amounts'=>$amounts,'debits'=>$debits,'prior_proof'=>$prior,'annual_units'=>$annualUnits,'tabung_units'=>$tabungUnits,
             'used_units'=>$used,'tabung_before'=>$tabungBefore,'tabung_burn'=>$tabungBurn,'cap'=>$cap,'historical'=>$historical];
     }
 
