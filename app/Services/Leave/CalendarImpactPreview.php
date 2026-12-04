@@ -155,6 +155,7 @@ class CalendarImpactPreview
                 $refund=$approvedRefunds->get($row->request_key);
                 $commitment=$commitmentReductions->get($row->request_key);
                 $priorCommitment = (int) DB::table('leave_calendar_commitment_reductions')->where('revision_id',$row->revision_id)->sum('reduced_units');
+                $priorRefund = DB::table('leave_calendar_approved_refunds')->where('revision_id',$row->revision_id)->selectRaw('COALESCE(SUM(annual_units + tabung_units),0) AS units')->value('units');
                 return [
                     'approved_refund'=>$refund, 'commitment_reduction'=>$commitment,
                     'review_case' => $manualReviews->get($row->request_key),
@@ -169,9 +170,9 @@ class CalendarImpactPreview
                     )),
                     'key' => $row->request_key, 'status' => $row->status, 'type' => $row->leave_type,
                     'start' => $row->starts_on, 'end' => $row->ends_on,
-                    'recorded_units' => $refund['effective_before']??((int) $row->requested_units - $priorCommitment), 'new_holiday_units' => $newHolidaySlots,
+                    'recorded_units' => $refund['effective_before']??$commitment['effective_before']??((int) $row->requested_units - $priorCommitment - (int)$priorRefund), 'new_holiday_units' => $newHolidaySlots,
                     'removed_dates' => $removedWithin, 'action' => $commitment!==null?'reduce_commitment':($refund!==null?'approved_refund':($attendanceReview?'hr_review':$action)),
-                    'proposed_units' => $commitment!==null?((int)$row->requested_units-$priorCommitment-$commitment['units']):($refund['effective_after']??($priorCommitment>0?null:$proposed)),
+                    'proposed_units' => $refund['effective_after']??$commitment['effective_after']??(($priorCommitment>0||(int)$priorRefund>0)?null:$proposed),
                     'range_known' => $row->session_mode !== null,
                     'session_mode' => $row->session_mode,
                 ];

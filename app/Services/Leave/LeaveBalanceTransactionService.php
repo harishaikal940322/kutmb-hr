@@ -732,10 +732,11 @@ class LeaveBalanceTransactionService
         $result = ['annual' => [], 'tabung' => [], 'debits' => [], 'allocation_ids' => [], 'unposted_annual' => []];
         $cases = DB::table('leave_calendar_approved_refunds')->where('reservation_id', $reservation->id)->lockForUpdate()->get();
         $commitment = DB::table('leave_annual_commitments')->where('reservation_id', $reservation->id)->lockForUpdate()->first();
+        $commitmentProof = ['units'=>0,'allocation_ids'=>[],'slot_ids'=>[]];
         if ($commitment !== null) {
-            $proof = app(CalendarCommitmentEvidence::class)->inspect($commitment);
+            $proof = $commitmentProof = app(CalendarCommitmentEvidence::class)->inspect($commitment);
             if ($proof['units'] > 0) {
-                if ($cases->isNotEmpty() || $allocations->count() !== (int) $reservation->requested_units
+                if ($allocations->count() !== (int) $reservation->requested_units
                     || (int) $reservation->tabung_units !== 0
                     || DB::table('leave_request_partial_cancellations')->where('request_id', $revision->request_id)
                         ->whereIn('status', ['REQUESTED', 'HR_VERIFIED', 'CONFIRMED'])
@@ -749,23 +750,26 @@ class LeaveBalanceTransactionService
                     $slot = $byDate->get($allocation->leave_date.':'.$allocation->session_code);
                     $removed = in_array((int) $allocation->id, $proof['allocation_ids'], true);
                     if ($slot === null || (int) $slot->employee_id !== (int) $reservation->employee_id
-                        || ($removed ? ($slot->status !== 'RELEASED' || ! in_array((int) $slot->id, $proof['slot_ids'], true)) : $slot->status !== 'COMMITTED')) {
+                        || ($removed ? ($slot->status !== 'RELEASED' || ! in_array((int) $slot->id, $proof['slot_ids'], true)) : ($cases->isEmpty() && $slot->status !== 'COMMITTED'))) {
                         throw new DomainException('Sesi efektif komitmen tidak sepadan.');
                     }
                 }
                 $result['unposted_annual'][(int) $commitment->annual_account_id] = $proof['units'];
                 $result['allocation_ids'] = $proof['allocation_ids'];
-                return $result;
+                if ($cases->isEmpty()) return $result;
             }
         }
         if ($cases->isEmpty()) {
             return $result;
         }
         $year = (int) now('Asia/Kuala_Lumpur')->format('Y');
+        $mixed = $commitment !== null && (int)$reservation->tabung_units === 0
+            && $allocations->every(fn($a)=>(int)$a->leave_year===$year
+                || ((int)$a->leave_year===$year+1 && (int)$a->annual_account_id===(int)$commitment->annual_account_id));
         if ((int) $reservation->leave_year !== $year || $allocations->count() !== (int) $reservation->requested_units
-            || $allocations->contains(fn ($a) => (int) $a->leave_year !== $year)
+            || (!$mixed && $allocations->contains(fn ($a) => (int) $a->leave_year !== $year))
             || DB::table('leave_annual_year_closes')->where('annual_account_id', $reservation->annual_account_id)->exists()
-            || DB::table('leave_annual_commitments')->where('reservation_id', $reservation->id)->exists()
+            || ($commitment !== null && !$mixed)
             || DB::table('leave_request_partial_cancellations')->where('request_id', $revision->request_id)
                 ->whereIn('status', ['REQUESTED', 'HR_VERIFIED', 'CONFIRMED'])
                 ->when($currentPartialId !== null, fn ($query) => $query->where('id', '<>', $currentPartialId))->exists()) {
@@ -793,6 +797,11 @@ class LeaveBalanceTransactionService
         foreach ($allocations as $allocation) {
             $slot = $slotsByDate->get($allocation->leave_date.':'.$allocation->session_code);
             $f = $proofByAllocation->get($allocation->id);
+            if (in_array((int)$allocation->id,$commitmentProof['allocation_ids'],true)) {
+                if($f!==null||$slot===null||$slot->status!=='RELEASED'||!in_array((int)$slot->id,$commitmentProof['slot_ids'],true))throw new DomainException('Sesi komitmen tidak boleh mempunyai refund debit.');
+                continue;
+            }
+            if ($mixed && $f!==null && (int)$allocation->annual_account_id===(int)$commitment->annual_account_id)throw new DomainException('Komitmen belum diposting tidak mempunyai debit asal.');
             if ($slot === null || (int) $slot->employee_id !== (int) $reservation->employee_id
                 || ($f === null && $slot->status !== 'COMMITTED')
                 || ($f !== null && ($slot->status !== 'RELEASED' || (int) $f->slot_id !== (int) $slot->id))) {

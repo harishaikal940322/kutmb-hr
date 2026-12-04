@@ -36,14 +36,17 @@ class CalendarAmendmentActivation
             'review_count' => count(array_filter($pending['review_plans'], fn ($plan) => $plan['kind'] !== 'DRAFT_RECALC')),
             'draft_recalculation_count' => count(array_filter($pending['review_plans'], fn ($plan) => $plan['kind'] === 'DRAFT_RECALC')),
             'review_cases' => array_map(fn ($plan) => ['key' => $plan['request_key'], 'kind' => $plan['kind'], 'reason' => $plan['reason']], $pending['review_plans']),
-            'commitment_reduction_count' => count($pending['commitment_plans']),
+            'commitment_reduction_count' => count(array_filter($pending['commitment_plans'],fn($plan)=>$plan['reduced_units']>0)),
             'commitment_reduction_units' => array_sum(array_column($pending['commitment_plans'],'reduced_units')),
             'commitment_reductions' => array_map(fn ($plan) => ['key'=>$plan['request']['request_key'],'year'=>$plan['year'],
-                'before'=>$plan['before_units'],'after'=>$plan['after_units'],'units'=>$plan['reduced_units']],$pending['commitment_plans']),
-            'approved_refund_count'=>count($pending['approved_plans']),
-            'approved_refund_units'=>array_sum(array_column($pending['approved_plans'],'annual_units'))+array_sum(array_column($pending['approved_plans'],'tabung_units')),
+                'before'=>$plan['before_units'],'after'=>$plan['after_units'],'units'=>$plan['reduced_units'],'effective_before'=>$plan['effective_before'],'effective_after'=>$plan['effective_after']],
+                array_values(array_filter($pending['commitment_plans'],fn($plan)=>$plan['reduced_units']>0))),
+            'approved_refund_count'=>count($pending['approved_plans'])+count(array_filter($pending['commitment_plans'],fn($plan)=>$plan['posted_units']>0)),
+            'approved_refund_units'=>array_sum(array_column($pending['approved_plans'],'annual_units'))+array_sum(array_column($pending['approved_plans'],'tabung_units'))+array_sum(array_column($pending['commitment_plans'],'posted_units')),
             'approved_burn_units'=>array_sum(array_column($pending['approved_plans'],'burn_units')),
-            'approved_refunds'=>array_map(fn($plan)=>['key'=>$plan['request']['request_key'],'annual_units'=>$plan['annual_units'],'tabung_units'=>$plan['tabung_units'],'burn_units'=>$plan['burn_units'],'effective_before'=>$plan['effective_before'],'effective_after'=>$plan['effective_after']],$pending['approved_plans'])];
+            'approved_refunds'=>[...array_map(fn($plan)=>['key'=>$plan['request']['request_key'],'annual_units'=>$plan['annual_units'],'tabung_units'=>$plan['tabung_units'],'burn_units'=>$plan['burn_units'],'effective_before'=>$plan['effective_before'],'effective_after'=>$plan['effective_after']],$pending['approved_plans']),
+                ...array_map(fn($plan)=>['key'=>$plan['request']['request_key'],'annual_units'=>$plan['posted_units'],'tabung_units'=>0,'burn_units'=>0,'effective_before'=>$plan['effective_before'],'effective_after'=>$plan['effective_after']],
+                    array_values(array_filter($pending['commitment_plans'],fn($plan)=>$plan['posted_units']>0)))]];
     }
 
     public function activate(int $draftId, int $actorId, string $token, string $reference, array $elFindings = []): void
