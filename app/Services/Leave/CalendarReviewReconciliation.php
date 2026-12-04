@@ -94,27 +94,38 @@ class CalendarReviewReconciliation
         $base = DB::table('leave_calendar_review_cases as c')->join('leave_requests as q', 'q.id', '=', 'c.request_id')
             ->where('c.calendar_version_id', $versionId)->orderByDesc('c.id');
         $rows = $base->paginate(10, ['c.id', 'c.kind', 'c.reason', 'c.before_units', 'c.proposed_units', 'c.snapshot', 'c.created_at',
-            'q.request_key', 'q.status as current_status', 'q.current_revision', 'q.attendance_review_required', 'q.requester_user_id'], 'page', $page);
+            'c.calendar_version_id', 'q.id as request_id', 'q.employee_id', 'q.leave_type', 'q.request_key', 'q.status as current_status', 'q.current_revision', 'q.attendance_review_required', 'q.requester_user_id'], 'page', $page);
         $canReviewUsage = User::query()->find($actor)?->can('leave.attendance.review') ?? false;
         return $rows->through(function ($r) use ($actor, $canReviewUsage): array {
             $snapshot = json_decode($r->snapshot, true, flags: JSON_THROW_ON_ERROR);
             $actions = DB::table('leave_calendar_review_actions')->where('case_id', $r->id)->orderBy('id')
                 ->get(['id', 'action', 'reference', 'note', 'created_at']);
             $latest = $actions->last();
-            $closed = $latest !== null && in_array($latest->action, ['CLOSE_TERMINAL', 'RETAIN_ORIGINAL'], true);
+            $closed = $latest !== null && in_array($latest->action, ['CLOSE_TERMINAL', 'RETAIN_ORIGINAL', 'RESOLVE_USAGE'], true);
             $canAct = $r->kind !== 'DRAFT_RECALC' && ! $closed && (int) $r->requester_user_id !== $actor;
             $usage = $canReviewUsage ? app(CalendarActualUsageReview::class)->view($snapshot, $r, $canAct, $actions) : null;
+            $refund = null;
+            if ($canReviewUsage && $canAct) {
+                try {
+                    $plan = app(CalendarUsageRefundService::class)->plan($r, $snapshot, $r);
+                    $refund = ['can_post' => true, 'reason' => null, 'token' => app(CalendarUsageRefundService::class)->token($plan),
+                        'annual_units' => $plan['annual_units'], 'tabung_units' => $plan['tabung_units'],
+                        'tabung_burn' => $plan['tabung_burn'], 'historical' => $plan['historical'], 'used_units' => $plan['used_units']];
+                } catch (DomainException $e) {
+                    $refund = ['can_post' => false, 'reason' => $e->getMessage()];
+                }
+            }
             // Keep the action trace visible to calendar reviewers without exposing HR attendance evidence.
             if (! $canReviewUsage) {
                 foreach ($actions as $action) {
-                    if ($action->action === 'VERIFY_USAGE') {
+                    if (in_array($action->action, ['VERIFY_USAGE', 'RESOLVE_USAGE'], true)) {
                         $action->reference = 'Akses semakan kehadiran diperlukan';
                         $action->note = 'Dapatan penggunaan sebenar direkodkan oleh HR.';
                     }
                 }
             }
             return ['id' => (int) $r->id, 'key' => $r->request_key, 'kind' => $r->kind, 'reason' => $r->reason,
-                'usage_review' => $usage,
+                'usage_review' => $usage, 'usage_refund' => $refund,
                 'status' => $r->kind === 'DRAFT_RECALC' ? 'INFORMATIONAL' : ($closed ? 'CLOSED' : ($latest?->action === 'VERIFY_USAGE' ? 'USAGE_RECORDED' : ($latest ? 'REFERRED' : 'OPEN'))),
                 'original_status' => $snapshot['request_status'], 'current_status' => $r->current_status,
                 'before_units' => (int) $r->before_units, 'proposed_units' => $r->proposed_units === null ? null : (int) $r->proposed_units,
@@ -130,7 +141,7 @@ class CalendarReviewReconciliation
         $reference = trim($data['reference']); $note = trim($data['note']);
         if ($reference === '' || $note === '') throw new DomainException('Rujukan dan catatan tindakan diperlukan.');
         if (! app()->environment(['local', 'testing'])) abort(403);
-        if (! in_array($data['action'], ['REFER', 'CLOSE_TERMINAL', 'RETAIN_ORIGINAL', 'VERIFY_USAGE'], true)) {
+        if (! in_array($data['action'], ['REFER', 'CLOSE_TERMINAL', 'RETAIN_ORIGINAL', 'VERIFY_USAGE', 'RESOLVE_USAGE'], true)) {
             throw new DomainException('Tindakan semakan tidak sah.');
         }
         DB::transaction(function () use ($versionId, $caseId, $actor, $data, $reference, $note): void {
@@ -138,9 +149,14 @@ class CalendarReviewReconciliation
             if ($user === null || $user->status !== 'ACTIVE' || ! $user->can('leave.calendar.manage') || ! $user->can('leave.reports.view')) {
                 throw new DomainException('Akses semakan HR diperlukan.');
             }
-            if ($data['action'] === 'VERIFY_USAGE' && ! $user->can('leave.attendance.review')) abort(403);
+            if (in_array($data['action'], ['VERIFY_USAGE', 'RESOLVE_USAGE'], true) && ! $user->can('leave.attendance.review')) abort(403);
             if ($data['action'] !== 'VERIFY_USAGE' && ! empty($data['findings'])) {
                 throw new DomainException('Dapatan sesi hanya untuk pengesahan penggunaan sebenar.');
+            }
+            if ($data['action'] === 'RESOLVE_USAGE') {
+                foreach (['leave_calendar_confirmation_guard', 'leave_working_schedule_guard', 'office_assignment_guard'] as $guard) {
+                    if (DB::table($guard)->where('id', 1)->lockForUpdate()->first() === null) throw new DomainException('Guard transaksi tidak tersedia.');
+                }
             }
             $candidate = DB::table('leave_calendar_review_cases as c')->join('leave_requests as q', 'q.id', '=', 'c.request_id')
                 ->where('c.id', $caseId)->where('c.calendar_version_id', $versionId)->first(['q.id', 'q.employee_id']);
@@ -158,9 +174,13 @@ class CalendarReviewReconciliation
                 if ($data['action'] === 'VERIFY_USAGE') {
                     app(CalendarActualUsageReview::class)->assertReplay((int) $replay->id, $data['findings'] ?? []);
                 }
+                if ($data['action'] === 'RESOLVE_USAGE') {
+                    $resolution = DB::table('leave_calendar_usage_resolutions')->where('action_id', $replay->id)->first();
+                    if ($resolution === null || ! hash_equals($resolution->preview_token, (string) ($data['preview_token'] ?? ''))) throw new DomainException('Payload penyelesaian berubah.');
+                }
                 return;
             }
-            if (DB::table('leave_calendar_review_actions')->where('case_id', $caseId)->whereIn('action', ['CLOSE_TERMINAL', 'RETAIN_ORIGINAL'])->exists()) {
+            if (DB::table('leave_calendar_review_actions')->where('case_id', $caseId)->whereIn('action', ['CLOSE_TERMINAL', 'RETAIN_ORIGINAL', 'RESOLVE_USAGE'])->exists()) {
                 throw new DomainException('Kes telah ditutup.');
             }
             $snapshot = json_decode($c->snapshot, true, flags: JSON_THROW_ON_ERROR);
@@ -173,6 +193,13 @@ class CalendarReviewReconciliation
                 || DB::table('leave_request_partial_cancellations')->where('request_id', $r->id)
                     ->whereIn('status', ['REQUESTED', 'HR_VERIFIED'])->exists())) {
                 throw new DomainException('Keputusan kekal kelulusan asal hanya bagi kes penambahan sesi yang masih diluluskan.');
+            }
+            $refundPlan = null;
+            if ($data['action'] === 'RESOLVE_USAGE') {
+                $refundPlan = app(CalendarUsageRefundService::class)->plan($c, $snapshot, $r, true);
+                if (! hash_equals(app(CalendarUsageRefundService::class)->token($refundPlan), (string) ($data['preview_token'] ?? ''))) {
+                    throw new DomainException('Dapatan atau baki berubah. Refresh dan sahkan preview semula.');
+                }
             }
             $usageRows = $data['action'] === 'VERIFY_USAGE'
                 ? app(CalendarActualUsageReview::class)->prepare($snapshot, $r, $c, $data['findings'] ?? []) : [];
@@ -187,6 +214,10 @@ class CalendarReviewReconciliation
                     $this->notice($caseId, (int) $r->requester_user_id, 'CALENDAR_USAGE_RECORDED', $r->request_key,
                         'HR telah merekod dapatan penggunaan sebenar untuk pindaan kalendar. Kes masih terbuka; tiada pelarasan baki diposting melalui tindakan ini.');
                 }
+            } elseif ($data['action'] === 'RESOLVE_USAGE') {
+                app(CalendarUsageRefundService::class)->post($c, $r, $actor, $actionId, $refundPlan);
+                $this->notice($caseId, (int) $r->requester_user_id, 'CALENDAR_REVIEW_CLOSED', $r->request_key,
+                    'Kes rekonsiliasi penggunaan sebenar selesai. Semak rekod baki dan kelulusan asal.');
             } elseif ($data['action'] !== 'REFER') {
                 $this->notice($caseId, (int) $r->requester_user_id, 'CALENDAR_REVIEW_CLOSED', $r->request_key,
                     $data['action'] === 'RETAIN_ORIGINAL' ? 'HR mengekalkan kelulusan asal tanpa debit tambahan.' : 'Kes kalendar ditutup berdasarkan keputusan permohonan yang telah dimuktamadkan.');

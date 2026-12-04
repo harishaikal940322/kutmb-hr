@@ -85,7 +85,7 @@ class CalendarPendingReconciliation
                     $openReview = DB::table('leave_calendar_review_cases as c')
                         ->where('c.request_id', $row->id)->where('c.kind', '!=', 'DRAFT_RECALC')
                         ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('leave_calendar_review_actions as a')
-                            ->whereColumn('a.case_id', 'c.id')->whereIn('a.action', ['CLOSE_TERMINAL', 'RETAIN_ORIGINAL']))->exists();
+                            ->whereColumn('a.case_id', 'c.id')->whereIn('a.action', ['CLOSE_TERMINAL', 'RETAIN_ORIGINAL', 'RESOLVE_USAGE']))->exists();
                     if ($openReview) {
                         throw new DomainException('Kes rekonsiliasi terdahulu masih terbuka; semakan HR diperlukan sebelum sebarang refund automatik.');
                     }

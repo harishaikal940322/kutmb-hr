@@ -15,7 +15,7 @@ class AnnualLateReconciliationService
         string $key, string $sourceKind, int $sourceId): void
     {
         if (! app()->environment(['local', 'testing']) || DB::transactionLevel() < 1 || $units < 1
-            || ! in_array($sourceKind, ['RELEASE', 'ATTENDANCE', 'HR_ADJUSTMENT'], true)) {
+            || ! in_array($sourceKind, ['RELEASE', 'ATTENDANCE', 'HR_ADJUSTMENT', 'CALENDAR_REFUND'], true)) {
             throw new DomainException('Rekonsiliasi memerlukan transaksi sumber yang sah.');
         }
         $annual = DB::table('leave_annual_accounts')->where('id', $annualId)->first();
