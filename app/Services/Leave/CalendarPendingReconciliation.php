@@ -39,7 +39,7 @@ class CalendarPendingReconciliation
                     $query->orWhere(fn ($range) => $range->where('intent.starts_on','<=',$date)->where('intent.ends_on','>=',$date));
                 }
             })->orderBy('r.id')->get(['r.id', 'r.request_key', 'r.status', 'r.leave_type', 'r.current_step_order', 'r.attendance_review_required',
-                'r.employee_id', 'r.requester_user_id', 'rev.id as revision_id', 'rev.revision', 'rev.reservation_id',
+                'r.employee_id', 'r.requester_user_id', 'r.created_at as submitted_at', 'rev.id as revision_id', 'rev.revision', 'rev.reservation_id',
                 'rev.reason', 'rev.is_short_notice_emergency', 'rev.notice_working_days_min', 'rev.notice_working_days_max',
                 'intent.starts_on', 'intent.ends_on', 'intent.session_mode']);
         $unknownHistory = DB::table('leave_calendar_usage_snapshots as snapshot')
@@ -103,10 +103,7 @@ class CalendarPendingReconciliation
                 $reviews[] = app(CalendarReviewReconciliation::class)->plan($row, $dates, $holidays, 'CANCELLATION_PENDING', 'Tunggu keputusan pembatalan sebelum rekonsiliasi baki.');
                 continue;
             }
-            if ($row->leave_type === 'EL') {
-                if ($row->status !== 'APPROVED') {
-                    return [...$empty, 'reason' => 'EL belum diluluskan memerlukan rekonsiliasi tempahan sebelum pengaktifan kalendar.'];
-                }
+            if ($row->leave_type === 'EL' && $row->status === 'APPROVED') {
                 $reviews[] = app(CalendarReviewReconciliation::class)->plan($row, $dates, $holidays, 'EL_REVIEW', 'Semakan HR terhadap EL dan penggunaan sebenar diperlukan; tiada perubahan baki automatik.');
                 continue;
             }
@@ -119,11 +116,14 @@ class CalendarPendingReconciliation
                 $reviews[] = app(CalendarReviewReconciliation::class)->plan($row, $dates, $holidays, 'DRAFT_RECALC', 'Draf menggunakan kalendar terkini semasa penghantaran semula; tiada tempahan aktif.');
                 continue;
             }
-            if ($row->leave_type !== 'AL' || ! in_array($row->status, self::PENDING, true)
+            $el = $row->leave_type === 'EL';
+            if (! in_array($row->leave_type, ['AL','EL'], true) || ! in_array($row->status, self::PENDING, true)
                 || (int) $row->current_step_order < 1 || (bool) $row->attendance_review_required
-                || $row->starts_on <= $today
-                || ! in_array((int) substr($row->starts_on, 0, 4), [(int) $year, (int) $year + 1], true)
-                || ! in_array((int) substr($row->ends_on, 0, 4), [(int) $year, (int) $year + 1], true)
+                || ($el ? ($row->ends_on >= $today || substr($row->starts_on, 0, 4) !== $year
+                    || substr($row->ends_on, 0, 4) !== $year || $row->ends_on > substr($row->submitted_at, 0, 10))
+                    : ($row->starts_on <= $today
+                    || ! in_array((int) substr($row->starts_on, 0, 4), [(int) $year, (int) $year + 1], true)
+                    || ! in_array((int) substr($row->ends_on, 0, 4), [(int) $year, (int) $year + 1], true)))
                 || ! in_array($row->session_mode, ['FULL','AM','PM'], true)) {
                 return [...$empty, 'reason' => 'Permohonan melibatkan penggunaan sebenar, EL, status atau julat luar skop. Semakan HR diperlukan.'];
             }
@@ -165,9 +165,20 @@ class CalendarPendingReconciliation
             }
             if (count($old) !== (int) $reservation->requested_units || $old === []
                 || (int) substr($old[0]['date'], 0, 4) !== (int) $reservation->leave_year
-                || collect($old)->contains(fn ($slot) => $slot['date'] <= $today)
+                || collect($old)->contains(fn ($slot) => $el ? ($slot['date'] >= $today || substr($slot['date'],0,4) !== $year) : $slot['date'] <= $today)
                 || ($new === [] && array_diff(array_column($old, 'date'), $holidays) !== [])) {
                 return [...$empty, 'reason' => 'Rekod asal tidak lengkap atau sebab sifar sesi tidak dapat disahkan.'];
+            }
+            $elChanges = [];
+            if ($el && $old !== $new) {
+                if ($new === []) {
+                    return [...$empty, 'reason' => $row->request_key.': EL retrospektif menjadi sifar sesi; keputusan HR khusus diperlukan sebelum pembatalan terminal.'];
+                }
+                if (! auth()->user()?->can('leave.attendance.review')
+                    || DB::table('leave_annual_year_closes')->where('annual_account_id', $reservation->annual_account_id)->exists()) {
+                    return [...$empty, 'reason' => 'Pengesahan penggunaan EL memerlukan pegawai HR berkuasa dan akaun tahun semasa terbuka.'];
+                }
+                $elChanges = CalendarPendingElEvidence::requirements($old, $new, (int) $row->id, $row->request_key);
             }
             $primaryYear = $new === [] ? (int) $reservation->leave_year : (int) substr($new[0]['date'], 0, 4);
             $primaryAccounts = DB::table('leave_annual_accounts')->where('employee_id', $row->employee_id)
@@ -182,14 +193,14 @@ class CalendarPendingReconciliation
             // The old reservation preserves its account. The case account authorizes the new reservation.
             $plans[] = ['request' => (array) $row, 'annual_id' => $primaryId, 'primary_year' => $primaryYear,
                 'old_annual_id' => (int) $reservation->annual_account_id, 'old_primary_year' => (int) $reservation->leave_year,
-                'tabung_id' => (int) $reservation->tabung_account_id, 'old' => $old, 'new' => $new, 'support_history' => $supportHistory];
+                'tabung_id' => (int) $reservation->tabung_account_id, 'old' => $old, 'new' => $new, 'support_history' => $supportHistory, 'el_changes' => $elChanges];
         }
         try { $approved=app(CalendarApprovedReconciliation::class)->project($approved); }
         catch (DomainException $e) { return [...$empty,'reason'=>$e->getMessage()]; }
         return ['plans' => $plans, 'approved_plans' => $approved, 'review_plans' => $reviews, 'deadline_plans' => $deadlinePlans, 'reason' => null];
     }
 
-    public function apply(int $versionId, int $actorId, array $plans): void
+    public function apply(int $versionId, int $actorId, array $plans, array $elEvidence = []): void
     {
         if (DB::transactionLevel() < 1 || (int) auth()->id() !== $actorId) {
             throw new DomainException('Calendar activation transaction and authenticated actor are required.');
@@ -216,6 +227,9 @@ class CalendarPendingReconciliation
                 'new_slots_hash' => hash('sha256', json_encode($plan['new'], JSON_THROW_ON_ERROR)),
                 'new_units' => count($plan['new']), 'created_at' => now(),
             ]);
+            if ($r['leave_type'] === 'EL') {
+                app(CalendarPendingElEvidence::class)->record($caseId, $actorId, $plan, $elEvidence[$r['id']] ?? []);
+            }
             $key = 'calendar:'.$caseId;
             $balance->release($actorId, (int) $r['reservation_id'], 'CALENDAR_RECONCILIATION', $key.':release', null, false, $caseId);
             if ($plan['new'] === []) {

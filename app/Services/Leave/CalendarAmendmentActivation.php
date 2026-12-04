@@ -27,6 +27,7 @@ class CalendarAmendmentActivation
 
         return ['activation_reason' => $reason, 'preview_token' => $reason === null ? $this->fingerprint($draft, $base, [$pending['plans'],$pending['approved_plans'],$pending['review_plans'],$pending['deadline_plans']]) : null,
             'pending_reconciliation_count' => count(array_filter($pending['plans'], fn ($plan) => $plan['old'] !== $plan['new'])),
+            'pending_el_requirements' => array_merge([], ...array_column($pending['plans'], 'el_changes')),
             'pending_primary_year_changes' => count(array_filter($pending['plans'], fn ($plan) => $plan['old_primary_year'] !== $plan['primary_year'])),
             'deadline_reconciliation_count' => count($pending['deadline_plans']),
             'deadline_changes' => array_map(fn ($plan) => ['key' => $plan['request_key'], 'before' => $plan['old_due'], 'after' => $plan['new_due'],
@@ -41,13 +42,13 @@ class CalendarAmendmentActivation
             'approved_refunds'=>array_map(fn($plan)=>['key'=>$plan['request']['request_key'],'annual_units'=>$plan['annual_units'],'tabung_units'=>$plan['tabung_units'],'burn_units'=>$plan['burn_units'],'effective_before'=>$plan['effective_before'],'effective_after'=>$plan['effective_after']],$pending['approved_plans'])];
     }
 
-    public function activate(int $draftId, int $actorId, string $token, string $reference): void
+    public function activate(int $draftId, int $actorId, string $token, string $reference, array $elFindings = []): void
     {
         abort_unless(app()->environment(['local', 'testing']), 403);
         if ($reference === '' || strlen($reference) > 100) {
             throw ValidationException::withMessages(['reference' => 'Rujukan pengesahan diperlukan (maksimum 100 bait).']);
         }
-        DB::transaction(function () use ($draftId, $actorId, $token, $reference): void {
+        DB::transaction(function () use ($draftId, $actorId, $token, $reference, $elFindings): void {
             abort_if(DB::table('leave_calendar_confirmation_guard')->where('id', 1)->lockForUpdate()->first() === null, 503);
             abort_if(DB::table('leave_working_schedule_guard')->where('id', 1)->lockForUpdate()->first() === null, 503);
             abort_if(DB::table('office_assignment_guard')->where('id', 1)->lockForUpdate()->first() === null, 503);
@@ -57,6 +58,7 @@ class CalendarAmendmentActivation
             $existing = DB::table('leave_calendar_supersessions')->where('replacement_version_id', $draftId)->first();
             if ($existing !== null) {
                 if ((int) $existing->activated_by === $actorId && $existing->reference === $reference && hash_equals($existing->preview_token, $token)) {
+                    app(CalendarPendingElEvidence::class)->assertReplay($draftId, $elFindings);
                     return;
                 }
                 throw ValidationException::withMessages(['preview_token' => 'Pindaan ini telah diaktifkan.']);
@@ -70,6 +72,7 @@ class CalendarAmendmentActivation
             if ($pending['reason'] !== null) {
                 throw ValidationException::withMessages(['preview_token' => $pending['reason']]);
             }
+            $elEvidence = app(CalendarPendingElEvidence::class)->prepare($pending['plans'], $elFindings);
             $baseId = (int) $preview['baseline']['id'];
             $base = DB::table('leave_calendar_versions')->where('id', $baseId)->lockForUpdate()->first();
             abort_if($base === null, 409);
@@ -97,7 +100,7 @@ class CalendarAmendmentActivation
                 throw ValidationException::withMessages(['preview_token' => 'Kalendar baharu tidak dapat disahkan secara unik.']);
             }
             app(CalendarApprovedReconciliation::class)->apply($draftId,$actorId,$pending['approved_plans']);
-            app(CalendarPendingReconciliation::class)->apply($draftId, $actorId, $pending['plans']);
+            app(CalendarPendingReconciliation::class)->apply($draftId, $actorId, $pending['plans'], $elEvidence);
             app(CalendarReviewReconciliation::class)->apply($draftId, $actorId, $pending['review_plans']);
             app(CalendarCorrectionDeadlineReconciliation::class)->apply($draft, $actorId, [...$preview['added'], ...$preview['removed']], $pending['deadline_plans']);
             AuditEvent::query()->create([

@@ -102,8 +102,9 @@ class CalendarImpactPreview
                 ->whereIn('leave_date', $added)->get(['revision_id', 'leave_date', 'session_code'])->groupBy('revision_id');
             $approvedRefunds=collect($assessment['approved_refunds']??[])->keyBy('key');
             $manualReviews = collect($assessment['review_cases'] ?? [])->keyBy('key');
+            $elRequirements = collect($assessment['pending_el_requirements'] ?? [])->groupBy('request_key');
             $today = now('Asia/Kuala_Lumpur')->toDateString();
-            $rows = $records->map(function ($row) use ($slots, $removed, $added,$approvedRefunds, $manualReviews, $today): array {
+            $rows = $records->map(function ($row) use ($slots, $removed, $added,$approvedRefunds, $manualReviews, $today, $elRequirements): array {
                 $newHolidaySlots = $slots->get($row->revision_id, collect())->count();
                 $removedWithin = array_values(array_filter($removed, fn ($date) => $date >= $row->starts_on && $date <= $row->ends_on));
                 $action = match (true) {
@@ -156,6 +157,7 @@ class CalendarImpactPreview
                     'review_case' => $manualReviews->get($row->request_key),
                     'approved_source_evidence' => $sourceEvidence,
                     'pending_el_review' => $pendingEl,
+                    'pending_el_confirmation_required' => $pendingEl && $elRequirements->has($row->request_key),
                     'attendance_review_required' => $attendanceReview,
                     'existing_attendance_review' => (bool) $row->attendance_review_required,
                     'cross_year' => substr($row->starts_on, 0, 4) !== substr($row->ends_on, 0, 4),

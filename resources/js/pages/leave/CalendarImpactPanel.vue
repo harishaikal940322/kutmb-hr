@@ -9,13 +9,15 @@ type Impact = {
     range_known: boolean; session_mode: string | null; proposed_units: number | null;
     review_case?: { kind:string; reason:string } | null;
     approved_refund?: {annual_units:number;tabung_units:number;burn_units:number;effective_before:number;effective_after:number}|null;
-    pending_el_review?: boolean; attendance_review_required?: boolean; existing_attendance_review?: boolean;
+    pending_el_confirmation_required?: boolean; pending_el_review?: boolean; attendance_review_required?: boolean; existing_attendance_review?: boolean;
     cross_year?: boolean; affected_recorded_hold_units?: number|null;
     approved_source_evidence: {date:string;session:string;bucket:string|null;source_year:number|null;leave_year:number|null;started_or_elapsed:boolean;state:string}[] | null;
 };
+type ElRequirement = {key:string;request_key:string;request_id:number;date:string;session:string;finding:string};
+type ElFinding = {key:string;finding:string;evidence_reference:string};
 type Preview = { baseline: { id: number; label: string; linked: boolean } | null; added: string[]; removed: string[];
     rows: Impact[]; total: number; page: number; guard_count: number; reason: string | null;
-    activation_reason: string | null; preview_token: string | null; pending_reconciliation_count?: number; zero_cancel_count?: number; pending_primary_year_changes?: number; deadline_reconciliation_count?: number; deadline_changes?: {key:string;before:string;after:string;reminder_before:string|null;reminder_after:string|null}[]; approved_refund_count?:number;approved_refund_units?:number;approved_burn_units?:number; review_count?:number; draft_recalculation_count?:number };
+    activation_reason: string | null; preview_token: string | null; pending_reconciliation_count?: number; zero_cancel_count?: number; pending_primary_year_changes?: number; pending_el_requirements?: ElRequirement[]; deadline_reconciliation_count?: number; deadline_changes?: {key:string;before:string;after:string;reminder_before:string|null;reminder_after:string|null}[]; approved_refund_count?:number;approved_refund_units?:number;approved_burn_units?:number; review_count?:number; draft_recalculation_count?:number };
 const props = defineProps<{ versionId: number }>();
 const data = ref<Preview | null>(null);
 const busy = ref(false);
@@ -24,9 +26,17 @@ const page = ref(1);
 const deadlinePage = ref(1);
 const deadlineRows = computed(() => (data.value?.deadline_changes ?? []).slice((deadlinePage.value - 1) * 10, deadlinePage.value * 10));
 let controller: AbortController | undefined;
-const activation = useForm({ preview_token: '', reference: '', acknowledge: false });
+const activation = useForm({ preview_token: '', reference: '', acknowledge: false, el_findings: [] as ElFinding[] });
+const elPage = ref(1);
+const elRows = computed(() => (data.value?.pending_el_requirements??[]).slice((elPage.value-1)*10,elPage.value*10));
+const elReady = computed(() => (data.value?.pending_el_requirements??[]).every(row=>{
+    const f=activation.el_findings.find(item=>item.key===row.key);
+    return f?.finding===row.finding && !!f.evidence_reference.trim();
+}));
+let lastToken:string|null=null;
+function elInput(key:string) { return activation.el_findings.find(item=>item.key===key)!; }
 function activate() {
-    if (!data.value?.preview_token || data.value.activation_reason || !activation.acknowledge || !activation.reference.trim() || activation.processing) return;
+    if (!data.value?.preview_token || data.value.activation_reason || !activation.acknowledge || !activation.reference.trim() || !elReady.value || activation.processing) return;
     activation.preview_token = data.value.preview_token;
     activation.post(`/leave/calendar-drafts/${props.versionId}/activate-amendment`, {
         preserveScroll: true, errorBag: 'calendar-activation',
@@ -60,7 +70,14 @@ async function load(next = 1) {
         });
         if (!response.ok) throw new Error('Preview unavailable');
         const result: Preview = await response.json();
-        if (!current.signal.aborted) { data.value = result; page.value = result.page; }
+        if (!current.signal.aborted) {
+            if(lastToken!==result.preview_token){
+                activation.el_findings=(result.pending_el_requirements??[]).map(row=>({key:row.key,finding:'',evidence_reference:''}));
+                elPage.value=1;
+            }
+            lastToken=result.preview_token;
+            data.value = result; page.value = result.page;
+        }
     } catch {
         if (!current.signal.aborted) error.value = 'Preview gagal dimuatkan. Muat semula atau semak akses anda.';
     } finally {
@@ -106,7 +123,7 @@ onUnmounted(() => controller?.abort());
                                 <td class="px-3 py-2 text-xs">{{ row.removed_dates.join(', ') || '—' }}</td>
                                 <td class="px-3 py-2">
                                     {{ actionLabels[row.action] ?? 'Semakan HR' }}
-                                    <p v-if="row.pending_el_review" class="mt-1 text-xs text-muted-foreground">EL pending: semak ketidakhadiran sebenar dan dokumen melalui workflow EL. Tempahan pada sesi terjejas: {{ (row.affected_recorded_hold_units ?? 0)/2 }} hari. Pengaktifan masih disekat bagi kes ini.</p>
+                                    <p v-if="row.pending_el_review" class="mt-1 text-xs text-muted-foreground">EL pending: semak ketidakhadiran sebenar dan dokumen melalui workflow EL. Tempahan pada sesi terjejas: {{ (row.affected_recorded_hold_units ?? 0)/2 }} hari. {{row.pending_el_confirmation_required?'Lengkapkan pengesahan sesi EL sebelum pengaktifan.':(data.activation_reason?'Semak sebab sekatan pengaktifan.':'Tiada penggantian sesi EL diperlukan jika sesi asal tidak berubah.')}}</p>
                                     <p v-else-if="row.attendance_review_required" class="mt-1 text-xs text-muted-foreground">Semakan penggunaan sebenar diperlukan; jumlah cadangan tidak boleh dianggap sebagai refund. {{ row.existing_attendance_review ? 'Rekod semakan kehadiran sedia ada turut perlu diperiksa.' : '' }}</p>
                                     <p v-if="row.cross_year" class="mt-1 text-xs text-muted-foreground">Merentas tahun: sahkan akaun mengikut tahun sesi dan sumber asal sebelum pelarasan.</p>
                                     <p v-if="row.review_case" class="mt-1 text-xs text-muted-foreground">{{ row.review_case.reason }}</p>
@@ -137,6 +154,13 @@ onUnmounted(() => controller?.abort());
             </details>
             <form class="space-y-3 rounded-lg border border-border p-3" @submit.prevent="activate">
                 <h4 class="font-semibold">Pengaktifan pindaan</h4>
+                <div v-if="data.pending_el_requirements?.length" class="space-y-2 rounded-lg border border-border p-3">
+                    <h5 class="font-medium">Pengesahan HR untuk EL pending</h5>
+                    <p class="text-xs text-muted-foreground">Sahkan setiap perubahan sesi selepas menyemak bukti kehadiran sebenar. Sesi yang dibuang mesti tidak digunakan; sesi ditambah mesti mempunyai ketidakhadiran yang disahkan. Jika tidak dapat disahkan, jangan aktifkan pindaan.</p>
+                    <div class="overflow-x-auto"><table class="w-full min-w-[42rem] text-left text-xs"><thead class="bg-secondary text-secondary-foreground"><tr><th class="p-2">Permohonan</th><th class="p-2">Sesi</th><th class="p-2">Dapatan HR</th><th class="p-2">Rujukan bukti</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="row in elRows" :key="row.key"><td class="p-2 break-all">{{row.request_key}}</td><td class="p-2">{{row.date}} {{row.session}}</td><td class="p-2"><select v-if="elInput(row.key)" v-model="elInput(row.key).finding" :disabled="activation.processing" :aria-label="'Dapatan '+row.date+' '+row.session" class="min-h-9 rounded border border-input bg-background px-2"><option value="">Pilih dapatan</option><option :value="row.finding">{{row.finding==='NOT_USED'?'Tidak digunakan':'Ketidakhadiran disahkan'}}</option></select></td><td class="p-2"><input v-if="elInput(row.key)" v-model="elInput(row.key).evidence_reference" :disabled="activation.processing" maxlength="120" :aria-label="'Bukti '+row.date+' '+row.session" class="min-h-9 w-full rounded border border-input bg-background px-2"/></td></tr></tbody></table></div>
+                    <CompactTablePagination label="Halaman pengesahan EL" :total="data.pending_el_requirements.length" :page="elPage" :page-size="10" :busy="activation.processing" @change="elPage=$event"/>
+                    <p v-if="!elReady" class="text-xs text-muted-foreground">Lengkapkan semua dapatan dan rujukan bukti sebelum mengaktifkan.</p>
+                </div>
                 <p class="text-xs text-muted-foreground">Pengaktifan mengira semula AL pending yang disokong dan memulangkan sumber asal bagi pengurangan AL diluluskan yang disahkan. Status kelulusan dan sejarah dikekalkan.</p>
                 <p v-if="data.activation_reason" class="text-sm text-muted-foreground" role="status">{{ data.activation_reason }}</p>
                 <label class="grid gap-1 text-sm">Rujukan pengesahan HR
@@ -144,7 +168,7 @@ onUnmounted(() => controller?.abort());
                 </label>
                 <label class="flex items-start gap-2 text-sm"><input v-model="activation.acknowledge" type="checkbox" :disabled="!!data.activation_reason || activation.processing" class="mt-1" /> Saya mengesahkan draf, rujukan, semua impak cuti dan refund sumber asal termasuk lebihan Tabung yang perlu lupus.</label>
                 <p v-for="message in activation.errors" :key="message" class="text-sm text-destructive" role="alert">{{ message }}</p>
-                <button type="submit" :disabled="!!data.activation_reason || !data.preview_token || !activation.reference.trim() || !activation.acknowledge || activation.processing" class="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{{ activation.processing ? 'Mengaktifkan…' : 'Aktifkan pindaan' }}</button>
+                <button type="submit" :disabled="!!data.activation_reason || !data.preview_token || !activation.reference.trim() || !activation.acknowledge || !elReady || activation.processing" class="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{{ activation.processing ? 'Mengaktifkan…' : 'Aktifkan pindaan' }}</button>
                 <p v-if="!data.activation_reason && (!activation.reference.trim() || !activation.acknowledge)" class="text-xs text-muted-foreground">Isi rujukan dan tandakan pengesahan dahulu.</p>
                 <p class="text-xs text-muted-foreground">{{ data.pending_reconciliation_count ?? 0 }} permohonan pending akan dikira semula bersama pengaktifan ({{ data.zero_cancel_count ?? 0 }} akan dibatalkan oleh Sistem kerana sifar hari; {{ data.pending_primary_year_changes ?? 0 }} bertukar tahun akaun utama). Jika sesi berubah, laluan kelulusan dikira semula dari peringkat pertama yang diperlukan; keputusan sokongan terdahulu kekal dalam sejarah. {{ data.approved_refund_count ?? 0 }} permohonan diluluskan: refund {{ (data.approved_refund_units??0)/2 }} hari, lebihan Tabung lupus {{ (data.approved_burn_units??0)/2 }} hari. {{ data.review_count ?? 0 }} kes semakan HR akan direkodkan tanpa transaksi baki automatik. {{ data.draft_recalculation_count ?? 0 }} draf akan menggunakan kalendar baharu semasa dihantar semula. {{ data.deadline_reconciliation_count ?? 0 }} deadline pembetulan akan dikira semula tanpa dipendekkan. Lihat tab Kes rekonsiliasi selepas pengaktifan.</p>
             </form>

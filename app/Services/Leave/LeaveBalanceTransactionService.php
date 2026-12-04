@@ -437,9 +437,14 @@ class LeaveBalanceTransactionService
                 $case = $this->assertCalendarCase($calendarCaseId, $actorId, $employee);
                 if ((int) $case->old_reservation_id !== $reservationId
                     || ! in_array((int) $reservation->leave_year, [(int) now('Asia/Kuala_Lumpur')->format('Y'), (int) now('Asia/Kuala_Lumpur')->format('Y') + 1], true)
-                    || DB::table('leave_active_slots')->where('reservation_id', $reservationId)
-                        ->where('leave_date', '<=', now('Asia/Kuala_Lumpur')->toDateString())->exists()) {
-                    throw new DomainException('Only the authorized future current/next-year reservation may be recalculated.');
+                    || ($case->leave_type === 'EL'
+                        ? ((int) $reservation->leave_year !== (int) now('Asia/Kuala_Lumpur')->format('Y')
+                            || DB::table('leave_annual_year_closes')->where('annual_account_id', $reservation->annual_account_id)->exists()
+                            || DB::table('leave_active_slots')->where('reservation_id', $reservationId)
+                                ->where('leave_date', '>=', now('Asia/Kuala_Lumpur')->toDateString())->exists())
+                        : DB::table('leave_active_slots')->where('reservation_id', $reservationId)
+                            ->where('leave_date', '<=', now('Asia/Kuala_Lumpur')->toDateString())->exists())) {
+                    throw new DomainException('Reservation tidak memenuhi skop rekonsiliasi AL masa hadapan atau EL berlalu yang disahkan.');
                 }
             } elseif ($calendarCaseId !== null) {
                 throw new DomainException('Calendar case cannot authorize another release reason.');
@@ -1368,11 +1373,16 @@ class LeaveBalanceTransactionService
             ->where('c.id', $caseId)->where('c.actor_id', $actorId)->where('s.activated_by', $actorId)
             ->where('r.employee_id', $employee->id)->whereColumn('old.revision', 'r.current_revision')
             ->whereColumn('old.request_id', 'r.id')->whereColumn('old.reservation_id', 'c.old_reservation_id')
-            ->where('r.leave_type', 'AL')->where('r.current_step_order', '>=', 1)->where('r.attendance_review_required', false)
+            ->whereIn('r.leave_type', ['AL','EL'])->where('r.current_step_order', '>=', 1)->where('r.attendance_review_required', false)
             ->whereIn('r.status', ['WAITING_UNIT_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_FINAL', 'WAITING_SECRETARY_FINAL'])
-            ->first(['c.*', 'r.request_key', 'r.current_step_order', 'r.status as request_status', 'old.revision as old_revision_number']);
+            ->first(['c.*', 'r.request_key', 'r.current_step_order', 'r.status as request_status', 'r.leave_type', 'old.revision as old_revision_number']);
         if ($case === null) {
             throw new DomainException('Calendar reconciliation case is no longer valid for the current pending revision.');
+        }
+        if ($case->leave_type === 'EL' && (! $user->can('leave.attendance.review') || (int) $case->new_units < 1
+            || ! DB::table('leave_calendar_pending_el_evidence')->where('case_id', $caseId)
+                ->where('actor_id', $actorId)->where('new_slots_hash', $case->new_slots_hash)->exists())) {
+            throw new DomainException('Bukti HR khusus untuk penggantian tempahan EL diperlukan.');
         }
         CalendarPendingReconciliation::supportHistory((int) $case->old_revision_id, (int) $case->current_step_order, $case->request_status);
 

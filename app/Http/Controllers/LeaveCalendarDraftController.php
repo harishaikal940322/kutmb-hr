@@ -108,9 +108,13 @@ class LeaveCalendarDraftController extends Controller
             'preview_token' => ['required', 'string', 'size:64'],
             'acknowledge' => ['accepted'],
             'reference' => ['required', 'string', 'max:100'],
+            'el_findings' => ['sometimes', 'array', 'max:2000'],
+            'el_findings.*.key' => ['required','string','max:80','distinct'],
+            'el_findings.*.finding' => ['required','in:NOT_USED,ABSENCE_CONFIRMED'],
+            'el_findings.*.evidence_reference' => ['required','string','max:120'],
         ]);
         try {
-            $activation->activate($versionId, (int) $request->user()->getKey(), $data['preview_token'], trim($data['reference']));
+            $activation->activate($versionId, (int) $request->user()->getKey(), $data['preview_token'], trim($data['reference']), $data['el_findings'] ?? []);
         } catch (\DomainException $exception) {
             throw ValidationException::withMessages(['preview_token' => $exception->getMessage()]);
         }
