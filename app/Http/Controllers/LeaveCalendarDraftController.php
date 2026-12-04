@@ -144,7 +144,11 @@ class LeaveCalendarDraftController extends Controller
         abort_unless($request->user()->status === 'ACTIVE' && $request->user()->can('leave.calendar.manage')
             && $request->user()->can('leave.reports.view'), 403);
         $data = $request->validate([
-            'action' => ['required', 'in:REFER,CLOSE_TERMINAL,RETAIN_ORIGINAL'],
+            'action' => ['required', 'in:REFER,CLOSE_TERMINAL,RETAIN_ORIGINAL,VERIFY_USAGE'],
+            'findings' => ['required_if:action,VERIFY_USAGE', 'array', 'max:732'],
+            'findings.*.slot_id' => ['required', 'integer', 'min:1', 'distinct'],
+            'findings.*.finding' => ['required', 'in:USED,NOT_USED,UNCONFIRMED'],
+            'findings.*.evidence_reference' => ['required', 'string', 'max:120'],
             'reference' => ['required', 'string', 'max:120'],
             'note' => ['required', 'string', 'max:1000'],
             'operation_key' => ['required', 'uuid'],
