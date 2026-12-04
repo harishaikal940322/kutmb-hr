@@ -115,6 +115,17 @@ class CalendarReviewReconciliation
                     $refund = ['can_post' => false, 'reason' => $e->getMessage()];
                 }
             }
+            $resolution = null;
+            if ($canReviewUsage && $closed && $latest->action === 'RESOLVE_USAGE') {
+                $stored = DB::table('leave_calendar_usage_resolutions')->where('case_id', $r->id)->first();
+                if ($stored !== null) {
+                    $posted = json_decode($stored->snapshot, true, flags: JSON_THROW_ON_ERROR);
+                    $resolution = ['refund_id' => $stored->refund_id, 'annual_units' => $posted['annual_units'],
+                        'tabung_units' => $posted['tabung_units'], 'tabung_burn' => $posted['tabung_burn'],
+                        'historical' => $posted['historical'], 'used_units' => $posted['used_units'],
+                        'created_at' => $stored->created_at];
+                }
+            }
             // Keep the action trace visible to calendar reviewers without exposing HR attendance evidence.
             if (! $canReviewUsage) {
                 foreach ($actions as $action) {
@@ -125,7 +136,7 @@ class CalendarReviewReconciliation
                 }
             }
             return ['id' => (int) $r->id, 'key' => $r->request_key, 'kind' => $r->kind, 'reason' => $r->reason,
-                'usage_review' => $usage, 'usage_refund' => $refund,
+                'usage_review' => $usage, 'usage_refund' => $refund, 'usage_resolution' => $resolution,
                 'status' => $r->kind === 'DRAFT_RECALC' ? 'INFORMATIONAL' : ($closed ? 'CLOSED' : ($latest?->action === 'VERIFY_USAGE' ? 'USAGE_RECORDED' : ($latest ? 'REFERRED' : 'OPEN'))),
                 'original_status' => $snapshot['request_status'], 'current_status' => $r->current_status,
                 'before_units' => (int) $r->before_units, 'proposed_units' => $r->proposed_units === null ? null : (int) $r->proposed_units,

@@ -96,7 +96,13 @@ class CalendarUsageRefundService
             $groups[$key] = ($groups[$key] ?? 0) + 1;
             if (! in_array($s->leave_date,$snapshot['added_dates'],true)) continue;
             $f = $findings->get($s->slot_id);
-            $cal = $this->lookup->calendarFor($s->leave_date);
+            try {
+                $cal = $this->lookup->calendarFor($s->leave_date);
+            } catch (\Illuminate\Database\QueryException $e) {
+                throw $e;
+            } catch (\RuntimeException $e) {
+                throw new DomainException('Liputan kalendar aktif belum dapat disahkan.', previous: $e);
+            }
             if ($f === null || (int) $f->allocation_id !== (int) $s->allocation_id || $f->leave_date !== $s->leave_date
                 || $f->session_code !== $s->session_code || ! in_array($f->finding,['USED','NOT_USED'],true)
                 || (int) $cal['version']->id !== $version || ! in_array($s->leave_date,$cal['holidays'],true)) {

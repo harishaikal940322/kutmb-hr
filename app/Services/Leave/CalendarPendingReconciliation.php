@@ -9,7 +9,7 @@ use DomainException;
 use Illuminate\Support\Facades\DB;
 use stdClass;
 
-/** Future current-year pending AL, including completed support steps. All replacements are atomic. */
+/** Future pending AL with a current-year primary account, including bounded cross-year ranges. */
 class CalendarPendingReconciliation
 {
     private const PENDING = ['WAITING_UNIT_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_FINAL', 'WAITING_SECRETARY_FINAL'];
@@ -121,8 +121,10 @@ class CalendarPendingReconciliation
             }
             if ($row->leave_type !== 'AL' || ! in_array($row->status, self::PENDING, true)
                 || (int) $row->current_step_order < 1 || (bool) $row->attendance_review_required
-                || $row->starts_on <= $today || $row->starts_on < $draft->effective_from || $row->ends_on > $draft->effective_to
-                || substr($row->starts_on, 0, 4) !== $year || substr($row->ends_on, 0, 4) !== $year) {
+                || $row->starts_on <= $today
+                || substr($row->starts_on, 0, 4) !== $year
+                || ! in_array((int) substr($row->ends_on, 0, 4), [(int) $year, (int) $year + 1], true)
+                || ! in_array($row->session_mode, ['FULL','AM','PM'], true)) {
                 return [...$empty, 'reason' => 'Permohonan melibatkan penggunaan sebenar, EL, status atau julat luar skop. Semakan HR diperlukan.'];
             }
             if ((int) $row->requester_user_id === (int) auth()->id()) {
@@ -146,8 +148,12 @@ class CalendarPendingReconciliation
                 $end = new DateTimeImmutable($row->ends_on);
                 for ($date = new DateTimeImmutable($row->starts_on); $date <= $end; $date = $date->add(new DateInterval('P1D'))) {
                     $value = $date->format('Y-m-d');
-                    $schedule = app(ConfirmedVersionLookup::class)->workingScheduleFor($value);
-                    if (in_array($value, $holidays, true) || ! in_array((int) $date->format('N'), $schedule->working_weekdays, true)) {
+                    $lookup = app(ConfirmedVersionLookup::class);
+                    $schedule = $lookup->workingScheduleFor($value);
+                    // The amendment replaces only its own period. Other dates use their own confirmed version.
+                    $dayHolidays = $value >= $draft->effective_from && $value <= $draft->effective_to
+                        ? $holidays : $lookup->calendarFor($value)['holidays'];
+                    if (in_array($value, $dayHolidays, true) || ! in_array((int) $date->format('N'), $schedule->working_weekdays, true)) {
                         continue;
                     }
                     foreach ($row->session_mode === 'FULL' ? ['AM', 'PM'] : [$row->session_mode] as $session) {
@@ -160,6 +166,9 @@ class CalendarPendingReconciliation
             if (count($old) !== (int) $reservation->requested_units || $old === []
                 || ($new === [] && array_diff(array_column($old, 'date'), $holidays) !== [])) {
                 return [...$empty, 'reason' => 'Rekod asal tidak lengkap atau sebab sifar sesi tidak dapat disahkan.'];
+            }
+            if ($new !== [] && substr($new[0]['date'], 0, 4) !== $year) {
+                return [...$empty, 'reason' => 'Pindaan mengalihkan semua sesi kepada tahun hadapan. Pemetaan akaun utama baharu diperlukan.'];
             }
             $plans[] = ['request' => (array) $row, 'annual_id' => (int) $reservation->annual_account_id,
                 'tabung_id' => (int) $reservation->tabung_account_id, 'old' => $old, 'new' => $new, 'support_history' => $supportHistory];
