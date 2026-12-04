@@ -179,8 +179,9 @@ class LeaveRequestWorkflowService
 
             $deadline = DB::table('leave_correction_deadlines')->where('revision_id', $previousRevision->id)->lockForUpdate()->first();
             if ($deadline !== null && $deadline->enforced && ($deadline->closed_at !== null
+                || $deadline->review_opened_at !== null
                 || ($deadline->proposed_due_at !== null && now('Asia/Kuala_Lumpur')->format('Y-m-d H:i:s') > $deadline->proposed_due_at))) {
-                throw new DomainException('Tempoh pembetulan telah tamat. Semak status atau hubungi HR.');
+                throw new DomainException('Tempoh pembetulan tamat atau kes semakan HR masih terbuka. Hubungi HR sebelum menghantar semula.');
             }
 
             $annual = DB::table('leave_annual_accounts')->where('id', $annualId)->where('employee_id', $employee->id)

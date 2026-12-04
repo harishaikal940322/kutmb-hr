@@ -61,7 +61,7 @@ class AnnualLeaveOperationsController extends Controller
         $summary = (clone $base)->groupBy('request.leave_type', 'request.status')
             ->orderBy('request.leave_type')->orderBy('request.status')
             ->select('request.leave_type', 'request.status')
-            ->selectRaw('COUNT(*) AS request_count, SUM(revision.requested_units - COALESCE((SELECT SUM(c.annual_units + c.tabung_units) FROM leave_calendar_approved_refunds c WHERE c.revision_id=revision.id),0)) AS units')->get();
+            ->selectRaw('COUNT(*) AS request_count, SUM(CASE WHEN request.status = \'CANCELLED\' AND EXISTS (SELECT 1 FROM leave_calendar_pending_cases z WHERE z.old_revision_id=revision.id AND z.new_units=0) THEN 0 ELSE revision.requested_units - COALESCE((SELECT SUM(c.annual_units + c.tabung_units) FROM leave_calendar_approved_refunds c WHERE c.revision_id=revision.id),0) END) AS units')->get();
         $reviews = (clone $base)->join('leave_attendance_reviews as review', 'review.revision_id', '=', 'revision.id')
             ->leftJoin('leave_reservations as reservation', 'reservation.id', '=', 'revision.reservation_id')
             ->join('employees as employee', 'employee.id', '=', 'request.employee_id')

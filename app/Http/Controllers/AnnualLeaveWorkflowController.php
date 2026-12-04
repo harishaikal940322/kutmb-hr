@@ -177,9 +177,12 @@ class AnnualLeaveWorkflowController extends Controller
                 ->join('leave_request_revisions as revision', 'revision.id', '=', 'deadline.revision_id')
                 ->join('leave_workflow_actions as action', 'action.id', '=', 'deadline.return_action_id')
                 ->whereIn('revision.request_id', $ids)->get(['revision.request_id', 'revision.revision',
-                    'deadline.returned_at', 'deadline.working_days', 'deadline.proposed_due_at', 'deadline.proposed_reminder_on',
+                    'deadline.id as deadline_id', 'deadline.returned_at', 'deadline.working_days', 'deadline.proposed_due_at', 'deadline.proposed_reminder_on',
                     'deadline.review_reason', 'deadline.resubmitted_at', 'deadline.enforced', 'deadline.closed_at', 'deadline.review_opened_at', 'deadline.finding', 'action.reason as correction_reason'])
                 ->groupBy('request_id') : collect();
+            $deadlineAmendments = $page === $history ? DB::table('leave_correction_deadline_amendments')
+                ->whereIn('deadline_id', $correctionDeadlines->flatten(1)->pluck('deadline_id'))
+                ->orderBy('id')->get(['deadline_id', 'old_due_at', 'new_due_at', 'new_reminder_on', 'created_at'])->groupBy('deadline_id') : collect();
             $calendarRefunds = DB::table('leave_calendar_approved_refunds')->whereIn('request_id',$ids)->groupBy('request_id')->selectRaw('request_id, SUM(annual_units + tabung_units) AS units, SUM(burn_units) AS burned')->get()->keyBy('request_id');
             $partialStates = $page === $history
                 ? DB::table('leave_request_partial_cancellations')->whereIn('request_id', $ids)
@@ -187,7 +190,7 @@ class AnnualLeaveWorkflowController extends Controller
                 : collect();
             $zeroCancelled = DB::table('leave_calendar_pending_cases')->whereIn('request_id', $ids)
                 ->where('new_units', 0)->pluck('request_id')->map(fn ($id) => (int) $id)->all();
-            $page->through(static function ($row) use ($actions, $cancellationActions, $partialStates, $correctionDeadlines, $calendarRefunds, $zeroCancelled, $page, $history, $inbox, $today): array {
+            $page->through(static function ($row) use ($actions, $cancellationActions, $partialStates, $correctionDeadlines, $deadlineAmendments, $calendarRefunds, $zeroCancelled, $page, $history, $inbox, $today): array {
                 $ownFutureAnnual = $page === $history && $row->leave_type === 'AL' && $row->starts_on > $today;
                 $partialStatus = $partialStates->get($row->id);
                 $calendarRefund=$calendarRefunds->get($row->id);
@@ -200,6 +203,9 @@ class AnnualLeaveWorkflowController extends Controller
                     'correction_deadline' => $page === $history && in_array($row->status, ['DRAFT', 'CANCELLED'], true) && $returnedForCorrection
                         ? ($deadline === null ? ['review_reason' => 'Rekod lama sebelum konfigurasi tempoh pembetulan; semakan HR diperlukan.'] : [
                             'returned_at' => $deadline->returned_at, 'working_days' => $deadline->working_days,
+                            'amendment_count' => $deadlineAmendments->get($deadline->deadline_id, collect())->count(),
+                            'original_due_at' => $deadlineAmendments->get($deadline->deadline_id, collect())->first()?->old_due_at,
+                            'last_amendment_at' => $deadlineAmendments->get($deadline->deadline_id, collect())->last()?->created_at,
                             'proposed_due_at' => $deadline->proposed_due_at, 'proposed_reminder_on' => $deadline->proposed_reminder_on,
                             'correction_reason' => $deadline->correction_reason, 'review_reason' => $deadline->review_reason,
                             'enforced' => (bool) $deadline->enforced, 'closed_at' => $deadline->closed_at, 'review_opened_at' => $deadline->review_opened_at,

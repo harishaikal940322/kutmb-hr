@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import CompactTablePagination from '@/components/CompactTablePagination.vue';
 import { useForm } from '@inertiajs/vue3';
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 type Impact = {
     key: string; status: string; type: string; start: string; end: string;
@@ -19,6 +19,8 @@ const data = ref<Preview | null>(null);
 const busy = ref(false);
 const error = ref('');
 const page = ref(1);
+const deadlinePage = ref(1);
+const deadlineRows = computed(() => (data.value?.deadline_changes ?? []).slice((deadlinePage.value - 1) * 10, deadlinePage.value * 10));
 let controller: AbortController | undefined;
 const activation = useForm({ preview_token: '', reference: '', acknowledge: false });
 function activate() {
@@ -48,6 +50,7 @@ async function load(next = 1) {
     busy.value = true;
     error.value = '';
     data.value = null;
+    deadlinePage.value = 1;
     activation.acknowledge = false;
     try {
         const response = await fetch(`/leave/calendar-drafts/${props.versionId}/impact?page=${next}`, {
@@ -124,7 +127,8 @@ onUnmounted(() => controller?.abort());
             <details v-if="data.deadline_changes?.length" class="rounded-lg border border-border p-3">
                 <summary class="cursor-pointer text-sm font-medium">Deadline pembetulan terjejas ({{ data.deadline_reconciliation_count }})</summary>
                 <p class="mt-2 text-xs text-muted-foreground">Deadline dikira semula mengikut kalendar baharu tanpa memendekkan tempoh yang telah diberikan.</p>
-                <div class="mt-2 overflow-x-auto"><table class="w-full min-w-[32rem] text-left text-xs"><thead class="bg-secondary text-secondary-foreground"><tr><th class="p-2">Permohonan</th><th class="p-2">Deadline asal (MYT)</th><th class="p-2">Deadline baharu (MYT)</th><th class="p-2">Peringatan baharu</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="change in data.deadline_changes" :key="change.key"><td class="p-2">{{ change.key }}</td><td class="p-2">{{ change.before }}</td><td class="p-2">{{ change.after }}</td><td class="p-2">{{ change.reminder_after ?? '—' }}</td></tr></tbody></table></div>
+                <div class="mt-2 overflow-x-auto"><table class="w-full min-w-[32rem] text-left text-xs"><thead class="bg-secondary text-secondary-foreground"><tr><th class="p-2">Permohonan</th><th class="p-2">Deadline asal (MYT)</th><th class="p-2">Deadline baharu (MYT)</th><th class="p-2">Peringatan baharu</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="change in deadlineRows" :key="change.key"><td class="p-2">{{ change.key }}</td><td class="p-2">{{ change.before }}</td><td class="p-2">{{ change.after }}</td><td class="p-2">{{ change.reminder_after ?? '—' }}</td></tr></tbody></table></div>
+                <CompactTablePagination label="Halaman deadline" :total="data.deadline_changes?.length ?? 0" :page="deadlinePage" :page-size="10" :busy="busy" @change="deadlinePage=$event" />
             </details>
             <form class="space-y-3 rounded-lg border border-border p-3" @submit.prevent="activate">
                 <h4 class="font-semibold">Pengaktifan pindaan</h4>
