@@ -70,6 +70,7 @@ class LeaveBalanceTransactionService
                     || ! DB::table('leave_reservations')->where('id', $case->old_reservation_id)->where('status', 'RELEASED')->exists()) {
                     throw new DomainException('Calendar reconciliation reservation does not match its authorized case.');
                 }
+                if ($case->leave_type === 'EL') CalendarPendingElEvidence::assertElapsed($slots);
             } elseif ((int) $employee->user_id === $actorId) {
                 if ($onBehalfSubmission !== null) {
                     throw new DomainException('An employee self-submission cannot include an HR-assisted consent record.');
@@ -439,10 +440,15 @@ class LeaveBalanceTransactionService
                         ? ((int) $reservation->leave_year !== (int) now('Asia/Kuala_Lumpur')->format('Y')
                             || DB::table('leave_annual_year_closes')->where('annual_account_id', $reservation->annual_account_id)->exists()
                             || DB::table('leave_active_slots')->where('reservation_id', $reservationId)
-                                ->where('leave_date', '>=', now('Asia/Kuala_Lumpur')->toDateString())->exists())
+                                ->where('leave_date', '>', now('Asia/Kuala_Lumpur')->toDateString())->exists())
                         : DB::table('leave_active_slots')->where('reservation_id', $reservationId)
                             ->where('leave_date', '<=', now('Asia/Kuala_Lumpur')->toDateString())->exists())) {
                     throw new DomainException('Reservation tidak memenuhi skop rekonsiliasi AL masa hadapan atau EL berlalu yang disahkan.');
+                }
+                if ($case->leave_type === 'EL') {
+                    CalendarPendingElEvidence::assertElapsed(DB::table('leave_active_slots')->where('reservation_id',$reservationId)
+                        ->orderBy('leave_date')->orderBy('session_code')->get(['leave_date','session_code'])
+                        ->map(fn($slot)=>['date'=>$slot->leave_date,'session'=>$slot->session_code])->all());
                 }
             } elseif ($calendarCaseId !== null) {
                 throw new DomainException('Calendar case cannot authorize another release reason.');

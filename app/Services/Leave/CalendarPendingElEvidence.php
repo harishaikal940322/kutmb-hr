@@ -8,6 +8,23 @@ use Illuminate\Support\Facades\DB;
 /** HR-confirmed EL hold replacement. Findings do not establish an attendance debit. */
 class CalendarPendingElEvidence
 {
+    /** Conservative same-day scope: every original and proposed session must have ended. */
+    public static function assertElapsed(array $slots): void
+    {
+        $now=now('Asia/Kuala_Lumpur');
+        $today=$now->toDateString();
+        foreach($slots as $slot){
+            $date=$slot['date'];$session=$slot['session'];
+            if(!in_array($session,['AM','PM'],true)||$date>$today)throw new DomainException('EL belum tamat atau sesi tidak sah.');
+            if($date<$today)continue;
+            try{$schedule=app(ConfirmedVersionLookup::class)->workingScheduleFor($date);}
+            catch(\Illuminate\Database\QueryException $e){throw $e;}
+            catch(\RuntimeException $e){throw new DomainException('Jadual bekerja hari semasa belum dapat disahkan.',previous:$e);}
+            $end=$session==='AM'?$schedule->session_boundary:$schedule->work_end;
+            if($now->format('H:i:s')<$end)throw new DomainException('Tunggu semua sesi EL asal dan cadangan tamat sebelum mengesahkan pindaan kalendar.');
+        }
+    }
+
     public static function requirements(array $old, array $new, int $requestId, string $requestKey): array
     {
         $index = fn (array $slots) => collect($slots)->keyBy(fn ($s) => $s['date'].':'.$s['session'])->all();
@@ -55,6 +72,7 @@ class CalendarPendingElEvidence
             || $plan['request']['leave_type']!=='EL' || $plan['new']===[] || $plan['old']===$plan['new']) {
             throw new DomainException('Pengesahan HR bagi penggantian EL diperlukan.');
         }
+        self::assertElapsed([...$plan['old'],...$plan['new']]);
         $this->prepare([$plan],$findings);
         DB::table('leave_calendar_pending_el_evidence')->insert(['case_id'=>$caseId,'actor_id'=>$actor,
             'new_slots_hash'=>hash('sha256',json_encode($plan['new'],JSON_THROW_ON_ERROR)),

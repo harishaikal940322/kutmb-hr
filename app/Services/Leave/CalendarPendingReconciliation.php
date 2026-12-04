@@ -125,7 +125,7 @@ class CalendarPendingReconciliation
             $el = $row->leave_type === 'EL';
             if (! in_array($row->leave_type, ['AL','EL'], true) || ! in_array($row->status, self::PENDING, true)
                 || (int) $row->current_step_order < 1 || (bool) $row->attendance_review_required
-                || ($el ? ($row->ends_on >= $today || substr($row->starts_on, 0, 4) !== $year
+                || ($el ? ($row->ends_on > $today || substr($row->starts_on, 0, 4) !== $year
                     || substr($row->ends_on, 0, 4) !== $year || $row->ends_on > substr($row->submitted_at, 0, 10))
                     : ($row->starts_on <= $today
                     || ! in_array((int) substr($row->starts_on, 0, 4), [(int) $year, (int) $year + 1], true)
@@ -171,12 +171,14 @@ class CalendarPendingReconciliation
             }
             if (count($old) !== (int) $reservation->requested_units || $old === []
                 || (int) substr($old[0]['date'], 0, 4) !== (int) $reservation->leave_year
-                || collect($old)->contains(fn ($slot) => $el ? ($slot['date'] >= $today || substr($slot['date'],0,4) !== $year) : $slot['date'] <= $today)
+                || collect($old)->contains(fn ($slot) => $el ? ($slot['date'] > $today || substr($slot['date'],0,4) !== $year) : $slot['date'] <= $today)
                 || ($new === [] && array_diff(array_column($old, 'date'), $holidays) !== [])) {
                 return [...$empty, 'reason' => 'Rekod asal tidak lengkap atau sebab sifar sesi tidak dapat disahkan.'];
             }
             $elChanges = [];
             if ($el && $old !== $new) {
+                try { CalendarPendingElEvidence::assertElapsed([...$old,...$new]); }
+                catch (DomainException $e) { return [...$empty,'reason'=>$row->request_key.': '.$e->getMessage()]; }
                 if ($new === []) {
                     return [...$empty, 'reason' => $row->request_key.': EL retrospektif menjadi sifar sesi; keputusan HR khusus diperlukan sebelum pembatalan terminal.'];
                 }
