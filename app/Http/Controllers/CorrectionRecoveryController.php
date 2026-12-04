@@ -101,10 +101,24 @@ class CorrectionRecoveryController extends Controller
         $approved=DB::table('leave_calendar_approved_notices')->where('recipient_id',$actor)->select($columns)->selectRaw("'calendar-approved' AS notice_source");
         $review = DB::table('leave_calendar_review_notices')->where('recipient_id', $actor)
             ->select($columns)->selectRaw("'calendar-review' AS notice_source");
+        $union = $correction->unionAll($calendar)->unionAll($pending)->unionAll($transfer)->unionAll($approved)->unionAll($review);
+        if (\Illuminate\Support\Facades\Schema::hasTable('leave_el_evidence_notices')) {
+            $union->unionAll(DB::table('leave_el_evidence_notices')->where('recipient_id', $actor)
+                ->select($columns)->selectRaw("'el-evidence' AS notice_source"));
+        }
         return Inertia::render('leave/CorrectionNotices', [
-            'notices' => DB::query()->fromSub($correction->unionAll($calendar)->unionAll($pending)->unionAll($transfer)->unionAll($approved)->unionAll($review), 'notices')
+            'notices' => DB::query()->fromSub($union, 'notices')
                 ->orderByDesc('created_at')->orderBy('notice_source')->orderByDesc('id')->paginate(15),
         ]);
+    }
+
+    public function readElEvidence(Request $request, int $notice): RedirectResponse
+    {
+        app(\App\Services\Leave\ElEvidenceService::class)->assertLocal();
+        abort_unless($request->user()->status === 'ACTIVE', 403);
+        DB::table('leave_el_evidence_notices')->where('recipient_id', $request->user()->id)
+            ->where('id', $notice)->whereNull('read_at')->update(['read_at' => now('Asia/Kuala_Lumpur')->format('Y-m-d H:i:s')]);
+        return back();
     }
 
     public function readTransfer(Request $request, int $notice): RedirectResponse

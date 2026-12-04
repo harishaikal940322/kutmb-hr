@@ -92,6 +92,28 @@ class ElEvidenceService
         abort(404);
     }
 
+    /** Called under the same employee/request transaction as the evidence event. */
+    public function notice(int $case, object $request, int $recipient, string $event): void
+    {
+        $this->assertLocal();
+        if (DB::transactionLevel() < 1) throw new DomainException('Notifikasi memerlukan transaksi semakan EL.');
+        $record = DB::table('leave_el_evidence_cases')->where('id', $case)->where('request_id', $request->id)->first();
+        if ($record === null || $request->leave_type !== 'EL') throw new DomainException('Kes notifikasi EL tidak sepadan.');
+        $message = match ($event) {
+            'EL_EVIDENCE_REQUESTED' => 'HR meminta dokumen tambahan. Semak permohonan EL anda.',
+            'EL_EVIDENCE_RECEIVED' => 'Dokumen tambahan telah diterima. Semak senarai dokumen EL.',
+            'EL_EVIDENCE_CLOSED' => 'HR telah menutup semakan dokumen. Semak permohonan EL anda. Keputusan cuti tidak berubah melalui tindakan ini.',
+            default => throw new DomainException('Jenis notifikasi EL tidak sah.'),
+        };
+        $expected = $event === 'EL_EVIDENCE_RECEIVED' ? (int) $record->requested_by : (int) $request->requester_user_id;
+        if ($recipient !== $expected) throw new DomainException('Penerima notifikasi EL tidak sepadan.');
+        if (DB::table('leave_el_evidence_notices')->where('case_id', $case)->where('recipient_id', $recipient)->where('event', $event)->exists()) return;
+        DB::table('leave_el_evidence_notices')->insert([
+            'case_id' => $case, 'recipient_id' => $recipient, 'event' => $event,
+            'request_reference' => $request->request_key, 'message' => $message, 'created_at' => now(),
+        ]);
+    }
+
     public function audit(int $actor, int $request, string $action, string $ref): void
     {
         AuditEvent::query()->create(['occurred_at' => now(), 'actor_id' => $actor, 'action_code' => 'leave.el_evidence.'.$action,

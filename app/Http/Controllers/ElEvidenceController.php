@@ -61,6 +61,7 @@ class ElEvidenceController extends Controller
             if (! in_array($r->status, ElEvidenceService::PENDING, true)) throw ValidationException::withMessages(['reason' => 'Permohonan tidak lagi pending.']);
             $id = DB::table('leave_el_evidence_cases')->insertGetId(['request_id' => $leaveRequest, 'revision_id' => $rev->id,
                 'requested_by' => $request->user()->id, 'reason' => $reason, 'operation_key' => $data['key'], 'created_at' => now()]);
+            $service->notice($id, $r, (int) $r->requester_user_id, 'EL_EVIDENCE_REQUESTED');
             $service->audit((int) $request->user()->id, $leaveRequest, 'additional_requested', 'el_case:'.$id);
         }, 3);
         return back()->with('success', 'Permintaan dokumen direkodkan.');
@@ -83,6 +84,10 @@ class ElEvidenceController extends Controller
                 }
                 if (! in_array($r->status, ElEvidenceService::PENDING, true) || DB::table('leave_el_evidence_closures')->where('case_id', $case)->exists()) throw new DomainException('Permintaan dokumen tidak lagi terbuka.');
                 $service->store($leaveRequest, (int) $record->revision_id, (int) $request->user()->id, $case, $file);
+                $recipient = \App\Models\User::query()->find($record->requested_by);
+                if ($recipient !== null && $recipient->status === 'ACTIVE' && $service->hr($recipient)) {
+                    $service->notice($case, $r, (int) $recipient->id, 'EL_EVIDENCE_RECEIVED');
+                }
             }, 3);
         } catch (DomainException $e) {
             throw ValidationException::withMessages(['attachment' => $e->getMessage()]);
@@ -96,7 +101,7 @@ class ElEvidenceController extends Controller
         $note = trim($data['note']);
         if ($note === '') throw ValidationException::withMessages(['note' => 'Catatan diperlukan.']);
         DB::transaction(function () use ($request, $leaveRequest, $case, $service, $note): void {
-            [, , , $role] = $service->scope($request->user(), $leaveRequest);
+            [$r, , , $role] = $service->scope($request->user(), $leaveRequest);
             abort_unless($role === 'hr', 403);
             abort_unless(DB::table('leave_el_evidence_cases')->where('id', $case)->where('request_id', $leaveRequest)->exists(), 404);
             $old = DB::table('leave_el_evidence_closures')->where('case_id', $case)->first();
@@ -105,6 +110,7 @@ class ElEvidenceController extends Controller
                 return;
             }
             DB::table('leave_el_evidence_closures')->insert(['case_id' => $case, 'closed_by' => $request->user()->id, 'note' => $note, 'created_at' => now()]);
+            $service->notice($case, $r, (int) $r->requester_user_id, 'EL_EVIDENCE_CLOSED');
             $service->audit((int) $request->user()->id, $leaveRequest, 'case_closed', 'el_case:'.$case);
         }, 3);
         return back()->with('success', 'Semakan ditutup tanpa mengubah status cuti.');
