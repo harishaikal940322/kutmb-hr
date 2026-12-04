@@ -16,31 +16,16 @@ class CalendarPendingReconciliation
 
     public function plan(stdClass $draft, array $changedDates): array
     {
-        $empty = ['plans' => [], 'approved_plans' => [], 'review_plans' => [], 'reason' => null];
+        $empty = ['plans' => [], 'approved_plans' => [], 'review_plans' => [], 'deadline_plans' => [], 'reason' => null];
         if ($changedDates === []) {
             return $empty;
         }
         $today = now('Asia/Kuala_Lumpur')->toDateString();
         $year = substr($today, 0, 4);
-        // Calendar amendments must not silently shorten or extend an open correction deadline.
-        $deadlines = DB::table('leave_correction_deadlines as d')
-            ->join('leave_request_revisions as rev', 'rev.id', '=', 'd.revision_id')
-            ->join('leave_requests as r', 'r.id', '=', 'rev.request_id')
-            ->where('r.status', 'DRAFT')->whereColumn('r.current_revision', 'rev.revision')
-            ->whereNull('d.closed_at')->whereNull('d.resubmitted_at')->whereNotNull('d.proposed_due_at')
-            ->get(['d.returned_at', 'd.proposed_due_at', 'r.request_key']);
-        foreach ($deadlines as $deadline) {
-            foreach ($changedDates as $date) {
-                if ($date <= substr($deadline->returned_at, 0, 10) || $date > substr($deadline->proposed_due_at, 0, 10)) continue;
-                try {
-                    $schedule = app(ConfirmedVersionLookup::class)->workingScheduleFor($date);
-                    if (in_array((int) (new DateTimeImmutable($date))->format('N'), $schedule->working_weekdays, true)) {
-                        return [...$empty, 'reason' => $deadline->request_key.': Pindaan menjejaskan tarikh akhir pembetulan yang masih aktif. Pengesahan kaedah rekonsiliasi tempoh HR diperlukan.'];
-                    }
-                } catch (\RuntimeException) {
-                    return [...$empty, 'reason' => 'Liputan jadual bagi tempoh pembetulan belum dapat disahkan.'];
-                }
-            }
+        try {
+            $deadlinePlans = app(CalendarCorrectionDeadlineReconciliation::class)->plan($draft, $changedDates);
+        } catch (DomainException $e) {
+            return [...$empty, 'reason' => $e->getMessage()];
         }
         $active = DB::table('leave_requests as r')
             ->leftJoin('leave_request_revisions as rev', fn ($join) => $join->on('rev.request_id', '=', 'r.id')->on('rev.revision', '=', 'r.current_revision'))
@@ -181,7 +166,7 @@ class CalendarPendingReconciliation
         }
         try { $approved=app(CalendarApprovedReconciliation::class)->project($approved); }
         catch (DomainException $e) { return [...$empty,'reason'=>$e->getMessage()]; }
-        return ['plans' => $plans, 'approved_plans' => $approved, 'review_plans' => $reviews, 'reason' => null];
+        return ['plans' => $plans, 'approved_plans' => $approved, 'review_plans' => $reviews, 'deadline_plans' => $deadlinePlans, 'reason' => null];
     }
 
     public function apply(int $versionId, int $actorId, array $plans): void

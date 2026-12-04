@@ -44,6 +44,10 @@ class CorrectionExpiryService
             throw new DomainException('Akses semakan HR diperlukan.');
         }
         return DB::transaction(function () use ($deadlineId, $actor, $finding, $evidence): string {
+            // Serialize deadline closure/reminders with calendar activation and resubmission.
+            if (DB::table('leave_calendar_confirmation_guard')->where('id', 1)->lockForUpdate()->first() === null) {
+                throw new DomainException('Guard kalendar tidak tersedia.');
+            }
             $candidate = DB::table('leave_correction_deadlines as deadline')
                 ->join('leave_request_revisions as revision', 'revision.id', '=', 'deadline.revision_id')
                 ->join('leave_requests as request', 'request.id', '=', 'revision.request_id')
@@ -65,7 +69,13 @@ class CorrectionExpiryService
             $today = substr($now, 0, 10);
             if ($now <= $d->proposed_due_at) {
                 if ($d->proposed_reminder_on !== null && $today >= $d->proposed_reminder_on) {
-                    $this->notice($d, $r, (int) $r->requester_user_id, 'REMINDER',
+                    $amendment = DB::table('leave_correction_deadline_amendments')->where('deadline_id', $d->id)
+                        ->where(fn ($q) => $q->whereColumn('old_due_at', '<>', 'new_due_at')
+                            ->orWhereColumn('old_reminder_on', '<>', 'new_reminder_on')
+                            ->orWhere(fn ($q) => $q->whereNull('old_reminder_on')->whereNotNull('new_reminder_on')))
+                        ->orderByDesc('id')->value('id');
+                    $event = $amendment === null ? 'REMINDER' : 'RM:'.$amendment;
+                    $this->notice($d, $r, (int) $r->requester_user_id, $event,
                         'Peringatan: hantar semula pembetulan sebelum '.$d->proposed_due_at.' MYT.');
                     return 'REMINDER_RECORDED';
                 }

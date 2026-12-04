@@ -25,8 +25,11 @@ class CalendarAmendmentActivation
             $reason = 'Pautan versi asal tidak sepadan.';
         }
 
-        return ['activation_reason' => $reason, 'preview_token' => $reason === null ? $this->fingerprint($draft, $base, [$pending['plans'],$pending['approved_plans'],$pending['review_plans']]) : null,
+        return ['activation_reason' => $reason, 'preview_token' => $reason === null ? $this->fingerprint($draft, $base, [$pending['plans'],$pending['approved_plans'],$pending['review_plans'],$pending['deadline_plans']]) : null,
             'pending_reconciliation_count' => count(array_filter($pending['plans'], fn ($plan) => $plan['old'] !== $plan['new'])),
+            'deadline_reconciliation_count' => count($pending['deadline_plans']),
+            'deadline_changes' => array_map(fn ($plan) => ['key' => $plan['request_key'], 'before' => $plan['old_due'], 'after' => $plan['new_due'],
+                'reminder_before' => $plan['old_reminder'], 'reminder_after' => $plan['new_reminder']], $pending['deadline_plans']),
             'zero_cancel_count' => count(array_filter($pending['plans'], fn ($plan) => $plan['new'] === [])),
             'review_count' => count(array_filter($pending['review_plans'], fn ($plan) => $plan['kind'] !== 'DRAFT_RECALC')),
             'draft_recalculation_count' => count(array_filter($pending['review_plans'], fn ($plan) => $plan['kind'] === 'DRAFT_RECALC')),
@@ -69,7 +72,7 @@ class CalendarAmendmentActivation
             $baseId = (int) $preview['baseline']['id'];
             $base = DB::table('leave_calendar_versions')->where('id', $baseId)->lockForUpdate()->first();
             abort_if($base === null, 409);
-            if (!hash_equals($token,$this->fingerprint($draft,$base,[$pending['plans'],$pending['approved_plans'],$pending['review_plans']]))) throw ValidationException::withMessages(['preview_token'=>'Sumber preview berubah. Refresh dan sahkan semula.']);
+            if (!hash_equals($token,$this->fingerprint($draft,$base,[$pending['plans'],$pending['approved_plans'],$pending['review_plans'],$pending['deadline_plans']]))) throw ValidationException::withMessages(['preview_token'=>'Sumber preview berubah. Refresh dan sahkan semula.']);
             if (! DB::table('leave_calendar_amendment_lineage')->where('draft_version_id', $draftId)->exists()) {
                 if (! $this->hasLegacyCloneEvidence($draftId, $baseId)) {
                     throw ValidationException::withMessages(['preview_token' => 'Bukti salinan versi asal tidak tersedia.']);
@@ -95,6 +98,7 @@ class CalendarAmendmentActivation
             app(CalendarApprovedReconciliation::class)->apply($draftId,$actorId,$pending['approved_plans']);
             app(CalendarPendingReconciliation::class)->apply($draftId, $actorId, $pending['plans']);
             app(CalendarReviewReconciliation::class)->apply($draftId, $actorId, $pending['review_plans']);
+            app(CalendarCorrectionDeadlineReconciliation::class)->apply($draft, $actorId, [...$preview['added'], ...$preview['removed']], $pending['deadline_plans']);
             AuditEvent::query()->create([
                 'occurred_at' => now(), 'actor_id' => $actorId, 'action_code' => 'leave.calendar.amendment_activated',
                 'target_ref' => 'calendar_version:'.$draftId, 'outcome' => 'SUCCESS',
