@@ -172,8 +172,9 @@ class CalendarPendingReconciliation
             } catch (\RuntimeException) {
                 return [...$empty, 'reason' => 'Jadual bekerja tidak lengkap.'];
             }
-            if ($new === [] || count($old) !== (int) $reservation->requested_units) {
-                return [...$empty, 'reason' => 'Pindaan menghasilkan sifar sesi atau rekod asal tidak lengkap. Semakan HR diperlukan.'];
+            if (count($old) !== (int) $reservation->requested_units || $old === []
+                || ($new === [] && array_diff(array_column($old, 'date'), $holidays) !== [])) {
+                return [...$empty, 'reason' => 'Rekod asal tidak lengkap atau sebab sifar sesi tidak dapat disahkan.'];
             }
             $plans[] = ['request' => (array) $row, 'annual_id' => (int) $reservation->annual_account_id,
                 'tabung_id' => (int) $reservation->tabung_account_id, 'old' => $old, 'new' => $new, 'support_history' => $supportHistory];
@@ -201,7 +202,8 @@ class CalendarPendingReconciliation
                 || self::supportHistory((int) $r['revision_id'], (int) $request->current_step_order, $request->status) !== $plan['support_history']) {
                 throw new DomainException('Permohonan berubah semasa rekonsiliasi. Muat semula pratonton.');
             }
-            $route = app(LeaveApprovalAssignmentResolver::class)->resolveForEmployee((int) $r['requester_user_id'], (int) $r['employee_id'], count($plan['new']), $plan['new']);
+            $route = $plan['new'] === [] ? [] : app(LeaveApprovalAssignmentResolver::class)
+                ->resolveForEmployee((int) $r['requester_user_id'], (int) $r['employee_id'], count($plan['new']), $plan['new']);
             $caseId = DB::table('leave_calendar_pending_cases')->insertGetId([
                 'calendar_version_id' => $versionId, 'request_id' => $r['id'], 'old_revision_id' => $r['revision_id'],
                 'old_reservation_id' => $r['reservation_id'], 'actor_id' => $actorId,
@@ -211,6 +213,24 @@ class CalendarPendingReconciliation
             ]);
             $key = 'calendar:'.$caseId;
             $balance->release($actorId, (int) $r['reservation_id'], 'CALENDAR_RECONCILIATION', $key.':release', null, false, $caseId);
+            if ($plan['new'] === []) {
+                DB::table('leave_requests')->where('id', $r['id'])->update([
+                    'status' => 'CANCELLED', 'current_step_order' => null, 'updated_at' => now(),
+                ]);
+                $recipients = DB::table('leave_effective_approval_steps')->where('revision_id', $r['revision_id'])
+                    ->pluck('assignee_user_id')->map(fn ($id) => (int) $id)
+                    ->merge(array_column($plan['support_history'], 'actor_id'))->push((int) $r['requester_user_id'])->unique();
+                foreach ($recipients as $recipient) {
+                    $this->notify($caseId, (int) $recipient, 'CALENDAR_ZERO_CANCELLED', $r['request_key'],
+                        'Dibatalkan oleh Sistem: pindaan kalendar menjadikan permohonan sifar hari. Tempahan baki dilepaskan; tiada debit atau refund. Keputusan sokongan terdahulu kekal dalam sejarah.');
+                }
+                AuditEvent::query()->create([
+                    'occurred_at' => now(), 'actor_id' => $actorId, 'action_code' => 'leave.calendar.zero_cancelled',
+                    'target_ref' => 'leave_request:'.$r['id'], 'outcome' => 'SUCCESS',
+                    'metadata' => ['source' => 'calendar_reconciliation', 'correlation_id' => $key, 'reason_code' => 'CALENDAR_ZERO_SESSIONS'],
+                ]);
+                continue;
+            }
             $number = (int) $r['revision'] + 1;
             $reservation = $balance->reserve($actorId, $r['request_key'], $number, $plan['annual_id'], $plan['tabung_id'], $plan['new'], $key.':reserve', null, $caseId);
             $revisionId = DB::table('leave_request_revisions')->insertGetId([

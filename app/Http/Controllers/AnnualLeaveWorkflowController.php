@@ -185,7 +185,9 @@ class AnnualLeaveWorkflowController extends Controller
                 ? DB::table('leave_request_partial_cancellations')->whereIn('request_id', $ids)
                     ->orderBy('cycle')->pluck('status', 'request_id')
                 : collect();
-            $page->through(static function ($row) use ($actions, $cancellationActions, $partialStates, $correctionDeadlines, $calendarRefunds, $page, $history, $inbox, $today): array {
+            $zeroCancelled = DB::table('leave_calendar_pending_cases')->whereIn('request_id', $ids)
+                ->where('new_units', 0)->pluck('request_id')->map(fn ($id) => (int) $id)->all();
+            $page->through(static function ($row) use ($actions, $cancellationActions, $partialStates, $correctionDeadlines, $calendarRefunds, $zeroCancelled, $page, $history, $inbox, $today): array {
                 $ownFutureAnnual = $page === $history && $row->leave_type === 'AL' && $row->starts_on > $today;
                 $partialStatus = $partialStates->get($row->id);
                 $calendarRefund=$calendarRefunds->get($row->id);
@@ -210,6 +212,7 @@ class AnnualLeaveWorkflowController extends Controller
                     'can_view_team_overlap' => $page === $inbox && ($row->approval_stage ?? null) === 'UNIT_MANAGER_SUPPORT',
                     'partial_status' => $partialStatus,
                     'calendar_refunded_units'=>$calendarUnits,
+                    'calendar_zero_cancelled' => $row->status === 'CANCELLED' && in_array((int) $row->id, $zeroCancelled, true),
                     'calendar_burned_units'=>(int)($calendarRefund->burned??0),
                     'can_return_for_correction' => $page !== $history && $row->leave_type === 'AL'
                         && $row->starts_on !== null && $row->starts_on > $today && $row->current_step_order !== null,

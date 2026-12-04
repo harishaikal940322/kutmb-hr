@@ -10,6 +10,7 @@ type Entry = {
     status: string;
     display_name: string;
     requested_units: number;
+    calendar_zero_cancelled?: boolean;
     calendar_refunded_units?:number;
     calendar_burned_units?:number;
     reason: string | null;
@@ -141,7 +142,7 @@ function resubmit(id: number) {
                     <span class="block text-muted-foreground"
                         >{{ row.leave_type }} · {{ row.starts_on }} –
                         {{ row.ends_on }} ·
-                        {{ (row.requested_units-(row.calendar_refunded_units??0)) / 2 }} hari<span v-if="row.calendar_refunded_units"> · Selepas pindaan kalendar</span></span
+                        {{ row.calendar_zero_cancelled ? 0 : (row.requested_units-(row.calendar_refunded_units??0)) / 2 }} hari<span v-if="row.calendar_refunded_units"> · Selepas pindaan kalendar</span></span
                     >
                 </span>
                 <span class="rounded-full bg-muted px-3 py-1 text-xs">{{
@@ -190,6 +191,7 @@ function resubmit(id: number) {
                         {{ action.created_at }}
                     </li>
                 </ul>
+                <p v-if="row.calendar_zero_cancelled" class="rounded-lg border border-border p-3 text-sm">Dibatalkan oleh Sistem: pindaan kalendar menjadikan permohonan asal {{ row.requested_units/2 }} hari kepada sifar hari. Tempahan dilepaskan tanpa debit atau refund.</p>
                 <section v-if="row.calendar_refunded_units" class="rounded-lg border border-border p-3"><h3 class="font-semibold">Rekonsiliasi kalendar</h3><p class="text-sm">Kelulusan asal: {{ row.requested_units/2 }} hari. Refund: {{ row.calendar_refunded_units/2 }} hari. Efektif: {{ (row.requested_units-row.calendar_refunded_units)/2 }} hari.</p><p v-if="row.calendar_burned_units" class="text-xs text-muted-foreground">Lebihan Tabung lupus: {{ row.calendar_burned_units/2 }} hari.</p><p class="text-xs text-muted-foreground">Pembatalan penuh, separa dan pelarasan khas dalam skop tahun semasa hanya memulangkan sesi efektif yang belum dipulangkan. Pengesahan penggunaan sebenar oleh HR dan kelulusan PB kekal diperlukan untuk pembatalan separa.</p></section>
                 <p v-if="row.partial_status" class="text-muted-foreground">
                     Pembatalan separa · {{ labels[row.partial_status] ?? row.partial_status }}
