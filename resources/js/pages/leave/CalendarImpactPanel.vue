@@ -9,7 +9,9 @@ type Impact = {
     range_known: boolean; session_mode: string | null; proposed_units: number | null;
     review_case?: { kind:string; reason:string } | null;
     approved_refund?: {annual_units:number;tabung_units:number;burn_units:number;effective_before:number;effective_after:number}|null;
-    approved_source_evidence: {date:string;session:string;bucket:string|null;source_year:number|null;state:string}[] | null;
+    pending_el_review?: boolean; attendance_review_required?: boolean; existing_attendance_review?: boolean;
+    cross_year?: boolean; affected_recorded_hold_units?: number|null;
+    approved_source_evidence: {date:string;session:string;bucket:string|null;source_year:number|null;leave_year:number|null;started_or_elapsed:boolean;state:string}[] | null;
 };
 type Preview = { baseline: { id: number; label: string; linked: boolean } | null; added: string[]; removed: string[];
     rows: Impact[]; total: number; page: number; guard_count: number; reason: string | null;
@@ -104,16 +106,19 @@ onUnmounted(() => controller?.abort());
                                 <td class="px-3 py-2 text-xs">{{ row.removed_dates.join(', ') || '—' }}</td>
                                 <td class="px-3 py-2">
                                     {{ actionLabels[row.action] ?? 'Semakan HR' }}
+                                    <p v-if="row.pending_el_review" class="mt-1 text-xs text-muted-foreground">EL pending: semak ketidakhadiran sebenar dan dokumen melalui workflow EL. Tempahan pada sesi terjejas: {{ (row.affected_recorded_hold_units ?? 0)/2 }} hari. Pengaktifan masih disekat bagi kes ini.</p>
+                                    <p v-else-if="row.attendance_review_required" class="mt-1 text-xs text-muted-foreground">Semakan penggunaan sebenar diperlukan; jumlah cadangan tidak boleh dianggap sebagai refund. {{ row.existing_attendance_review ? 'Rekod semakan kehadiran sedia ada turut perlu diperiksa.' : '' }}</p>
+                                    <p v-if="row.cross_year" class="mt-1 text-xs text-muted-foreground">Merentas tahun: sahkan akaun mengikut tahun sesi dan sumber asal sebelum pelarasan.</p>
                                     <p v-if="row.review_case" class="mt-1 text-xs text-muted-foreground">{{ row.review_case.reason }}</p>
                                     <p v-if="row.approved_refund" class="mt-1 text-xs text-muted-foreground">AL {{ row.approved_refund.annual_units/2 }} hari · Tabung {{ row.approved_refund.tabung_units/2 }} hari · Lebihan lupus {{ row.approved_refund.burn_units/2 }} hari</p>
                                     <details v-if="row.approved_source_evidence?.length" class="mt-2 text-xs">
-                                        <summary class="cursor-pointer font-medium text-primary">Sumber sesi asal</summary>
+                                        <summary class="cursor-pointer font-medium text-primary">Sesi dan sumber asal terjejas</summary>
                                         <ul class="mt-1 space-y-1 text-muted-foreground">
                                             <li v-for="slot in row.approved_source_evidence" :key="slot.date+slot.session">
-                                                {{ slot.date }} {{ slot.session }} · {{ slot.bucket ?? 'Sumber tidak lengkap' }} {{ slot.source_year ?? '' }} · {{ slot.state==='RELEASED'?'Sudah dilepaskan':slot.state==='REVIEW_REQUIRED'?'Semakan diperlukan':'Tidak dapat disahkan' }}
+                                                {{ slot.date }} {{ slot.session }} · Tahun cuti {{ slot.leave_year ?? '—' }} · {{ slot.bucket ?? 'Sumber tidak lengkap' }} {{ slot.source_year ?? '' }} · {{ slot.state==='RELEASED'?'Sudah dilepaskan':slot.state==='ACTIVE_HOLD'?'Tempahan aktif':slot.state==='REVIEW_REQUIRED'?'Debit asal / semakan diperlukan':'Tidak dapat disahkan' }}<span v-if="slot.started_or_elapsed"> · Tarikh semasa / berlalu</span>
                                             </li>
                                         </ul>
-                                        <p class="mt-1 text-muted-foreground">Bukti sumber asal. Refund hanya diposting selepas pengesahan pengaktifan.</p>
+                                        <p class="mt-1 text-muted-foreground">Bukti tempahan atau sumber asal sahaja, bukan bukti penggunaan sebenar. Tiada perubahan baki melalui preview.</p>
                                     </details>
                                 </td>
                             </tr>

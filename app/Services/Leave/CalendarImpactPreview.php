@@ -92,7 +92,8 @@ class CalendarImpactPreview
                 })
                 ->orderBy('request.id')
                 ->select(['request.id', 'request.request_key', 'request.status', 'request.leave_type',
-                    'revision.id as revision_id', 'revision.requested_units', 'revision.reservation_id', 'intent.session_mode'])
+                    'revision.id as revision_id', 'revision.requested_units', 'revision.reservation_id', 'intent.session_mode',
+                    'request.attendance_review_required'])
                 ->selectRaw('COALESCE(intent.starts_on, period.starts_on) AS starts_on, COALESCE(intent.ends_on, period.ends_on) AS ends_on');
             $total = (clone $candidates)->count();
             $page = min($page, max(1, (int) ceil($total / 10)));
@@ -101,7 +102,8 @@ class CalendarImpactPreview
                 ->whereIn('leave_date', $added)->get(['revision_id', 'leave_date', 'session_code'])->groupBy('revision_id');
             $approvedRefunds=collect($assessment['approved_refunds']??[])->keyBy('key');
             $manualReviews = collect($assessment['review_cases'] ?? [])->keyBy('key');
-            $rows = $records->map(function ($row) use ($slots, $removed, $added,$approvedRefunds, $manualReviews): array {
+            $today = now('Asia/Kuala_Lumpur')->toDateString();
+            $rows = $records->map(function ($row) use ($slots, $removed, $added,$approvedRefunds, $manualReviews, $today): array {
                 $newHolidaySlots = $slots->get($row->revision_id, collect())->count();
                 $removedWithin = array_values(array_filter($removed, fn ($date) => $date >= $row->starts_on && $date <= $row->ends_on));
                 $action = match (true) {
@@ -130,21 +132,40 @@ class CalendarImpactPreview
                         // Missing schedule coverage: no guessed calculation.
                     }
                 }
+                $terminal = in_array($row->status, ['REJECTED', 'CANCELLED'], true);
+                $pendingEl = $row->leave_type === 'EL' && in_array($row->status, [
+                    'WAITING_UNIT_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_SUPPORT',
+                    'WAITING_GENERAL_MANAGER_FINAL', 'WAITING_SECRETARY_FINAL',
+                ], true);
+                $elapsedImpact = collect([...$added, ...$removedWithin])->contains(fn ($date) =>
+                    $date >= $row->starts_on && $date <= $row->ends_on && $date <= $today);
+                $attendanceReview = ! $terminal && ($pendingEl || $elapsedImpact || (bool) $row->attendance_review_required);
                 $sourceEvidence = null;
-                if ($row->status === 'APPROVED') {
+                if (! $terminal) {
                     $sourceEvidence = app(CalendarApprovedImpactEvidence::class)->inspect(
-                        (int) $row->reservation_id, (int) $row->revision_id, $added
+                        (int) $row->reservation_id, (int) $row->revision_id, [...$added, ...$removedWithin]
                     );
+                }
+                // A calendar estimate is not a finding of actual use or an authorized EL hold change.
+                if ($attendanceReview) {
+                    $proposed = null;
                 }
                 $refund=$approvedRefunds->get($row->request_key);
                 return [
                     'approved_refund'=>$refund,
                     'review_case' => $manualReviews->get($row->request_key),
                     'approved_source_evidence' => $sourceEvidence,
+                    'pending_el_review' => $pendingEl,
+                    'attendance_review_required' => $attendanceReview,
+                    'existing_attendance_review' => (bool) $row->attendance_review_required,
+                    'cross_year' => substr($row->starts_on, 0, 4) !== substr($row->ends_on, 0, 4),
+                    'affected_recorded_hold_units' => $sourceEvidence === null ? null : count(array_filter(
+                        $sourceEvidence, fn ($slot) => $slot['state'] === 'ACTIVE_HOLD'
+                    )),
                     'key' => $row->request_key, 'status' => $row->status, 'type' => $row->leave_type,
                     'start' => $row->starts_on, 'end' => $row->ends_on,
                     'recorded_units' => $refund['effective_before']??(int) $row->requested_units, 'new_holiday_units' => $newHolidaySlots,
-                    'removed_dates' => $removedWithin, 'action' => $refund!==null?'approved_refund':$action,
+                    'removed_dates' => $removedWithin, 'action' => $refund!==null?'approved_refund':($attendanceReview?'hr_review':$action),
                     'proposed_units' => $refund['effective_after']??$proposed,
                     'range_known' => $row->session_mode !== null,
                     'session_mode' => $row->session_mode,
