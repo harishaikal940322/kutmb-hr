@@ -219,7 +219,9 @@ class AnnualLeaveWorkflowController extends Controller
                         && $row->starts_on !== null && $row->starts_on <= $today && $row->ends_on >= $today
                         && $calendarUnits===0 && ! in_array($partialStatus, ['REQUESTED', 'HR_VERIFIED', 'CONFIRMED'], true),
                     'can_withdraw' => $ownFutureAnnual && $row->current_step_order !== null,
-                    'can_request_cancellation' => $ownFutureAnnual && $row->status === 'APPROVED' && $calendarUnits===0,
+                    'can_request_cancellation' => $ownFutureAnnual && $row->status === 'APPROVED'
+                        && ($calendarUnits === 0 || ($calendarUnits < (int) $row->requested_units
+                            && ! in_array($partialStatus, ['REQUESTED', 'HR_VERIFIED', 'CONFIRMED'], true))),
                 ];
                 $result = (array) $row;
                 if ($row->leave_type === 'EL') {

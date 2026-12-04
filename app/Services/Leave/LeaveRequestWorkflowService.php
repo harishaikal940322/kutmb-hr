@@ -837,7 +837,6 @@ class LeaveRequestWorkflowService
                 ];
             }
             $this->assertCancellationOperationKeyAvailable($operationKey);
-            if (DB::table('leave_calendar_approved_refunds')->where('request_id',$requestId)->exists()) throw new DomainException('Cuti telah direkonsiliasi mengikut kalendar. Semakan sesi efektif oleh HR diperlukan sebelum pembatalan lanjut.');
             if ($request->leave_type !== 'AL' || $request->status !== 'APPROVED' || $request->current_step_order !== null) {
                 throw new DomainException('Only an approved Annual Leave request can enter the cancellation process.');
             }
@@ -851,6 +850,13 @@ class LeaveRequestWorkflowService
             $reservation = DB::table('leave_reservations')->where('id', $revision->reservation_id)->lockForUpdate()->first();
             if ($reservation === null || $reservation->status !== 'COMMITTED') {
                 throw new DomainException('The approved leave must have a committed reservation before cancellation.');
+            }
+            if (DB::table('leave_calendar_approved_refunds')->where('reservation_id', $reservation->id)->exists()
+                && ((int) $reservation->leave_year !== (int) now('Asia/Kuala_Lumpur')->format('Y')
+                    || ! DB::table('leave_active_slots')->where('reservation_id', $reservation->id)->where('status', 'COMMITTED')->exists()
+                    || DB::table('leave_request_partial_cancellations')->where('request_id', $requestId)
+                        ->whereIn('status', ['REQUESTED', 'HR_VERIFIED', 'CONFIRMED'])->exists())) {
+                throw new DomainException('Tiada sesi efektif atau kes memerlukan rekonsiliasi HR.');
             }
             if ((int) $reservation->tabung_units > 0
                 && ((int) $reservation->leave_year !== (int) now('Asia/Kuala_Lumpur')->format('Y')
