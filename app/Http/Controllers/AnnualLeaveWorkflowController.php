@@ -125,7 +125,7 @@ class AnnualLeaveWorkflowController extends Controller
         $futureBalance = $future === null ? null : DB::transaction(function () use ($future, $totals): array {
             DB::table('leave_annual_accounts')->where('id', $future->annual_id)->lockForUpdate()->first();
             $pending = $totals->pendingAnnualUnits((int) $future->annual_id);
-            $commitments = (int) DB::table('leave_annual_commitments')->where('annual_account_id', $future->annual_id)->where('status', 'COMMITTED')->sum('units');
+            $commitments = app(\App\Services\Leave\CalendarCommitmentEvidence::class)->committedUnits((int) $future->annual_id);
 
             return ['confirmed' => (int) $future->confirmed_half_day_units, 'pending' => $pending,
                 'committed' => $commitments, 'available' => (int) $future->confirmed_half_day_units - $pending - $commitments];
@@ -218,6 +218,9 @@ class AnnualLeaveWorkflowController extends Controller
                         ]) : null,
                     'decision_disabled_reason' => $page === $inbox && $row->leave_type === 'AL'
                         ? app(LeaveApprovalAssignmentResolver::class)->pendingRoleChangeReason((int) $row->requester_user_id, (int) $row->approval_revision_id)
+                        : null,
+                    'el_rejection_disabled_reason' => $page === $inbox && $row->leave_type === 'EL' && (bool) ($row->is_final ?? false)
+                        ? app(\App\Services\Leave\ElSameDayAbsenceReview::class)->rejectionDisabledReason((int)$row->id,(int)$row->approval_revision_id)
                         : null,
                     'can_view_team_overlap' => $page === $inbox && ($row->approval_stage ?? null) === 'UNIT_MANAGER_SUPPORT',
                     'partial_status' => $partialStatus,

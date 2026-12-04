@@ -26,7 +26,7 @@ class ElEvidenceController extends Controller
             ->selectSub(DB::table('leave_el_documents')->whereColumn('request_id', 'r.id')->selectRaw('COUNT(*)'), 'documents')
             ->orderByDesc('r.id')->paginate(15);
         return Inertia::render('leave/ElEvidence', ['access' => AnnualLeaveWorkflowController::capabilities($request->user()),
-            'rows' => $rows, 'detail' => null, 'documents' => [], 'cases' => [], 'absence_review' => null, 'role' => 'hr']);
+            'rows' => $rows, 'detail' => null, 'documents' => [], 'cases' => [], 'absence_review' => null, 'rejection_funding' => null, 'role' => 'hr']);
     }
 
     public function show(Request $request, int $leaveRequest, ElEvidenceService $service): Response
@@ -41,6 +41,7 @@ class ElEvidenceController extends Controller
                 'cases' => DB::table('leave_el_evidence_cases as c')->leftJoin('leave_el_evidence_closures as f', 'f.case_id', '=', 'c.id')
                     ->where('c.request_id', $leaveRequest)->orderByDesc('c.id')->get(['c.id', 'c.reason', 'c.created_at', 'f.note as closure_note', 'f.created_at as closed_at']),
                 'absence_review' => $role === 'hr' ? app(\App\Services\Leave\ElSameDayAbsenceReview::class)->view($r, $rev) : null,
+                'rejection_funding' => $role === 'hr' ? app(\App\Services\Leave\ElSameDayAbsenceReview::class)->funding($r, $rev) : null,
                 'role' => $role];
         }, 3);
         return Inertia::render('leave/ElEvidence', [...$data, 'rows' => null, 'access' => AnnualLeaveWorkflowController::capabilities($request->user())]);

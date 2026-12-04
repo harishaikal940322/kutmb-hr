@@ -101,6 +101,40 @@ class ElSameDayAbsenceReview
             'outcome'=>'SUCCESS','metadata'=>['source'=>'el_absence_review','correlation_id'=>'el_absence:'.$id]]);
     }
 
+    /** Read-only preview of the same funding gate used by the existing rejection writer. */
+    public function funding(object $r, object $rev): ?array
+    {
+        if ($r->leave_type !== 'EL' || !in_array($r->status, ElEvidenceService::PENDING, true)) return null;
+        $reservation=DB::table('leave_reservations')->where('id',$rev->reservation_id)->first();
+        if ($reservation===null || $reservation->status!=='ACTIVE' || (int)$reservation->employee_id!==(int)$r->employee_id
+            || $reservation->request_key!==$r->request_key || (int)$reservation->revision!==(int)$rev->revision) return null;
+        $annual=DB::table('leave_annual_accounts')->where('id',$reservation->annual_account_id)->first();
+        $tabung=DB::table('leave_tabung_accounts')->where('id',$reservation->tabung_account_id)->first();
+        if ($annual===null || $tabung===null || (int)$annual->employee_id!==(int)$r->employee_id || (int)$tabung->employee_id!==(int)$r->employee_id) return null;
+        $postedAnnual=(int)DB::table('leave_ledger_entries')->where('annual_account_id',$annual->id)->sum('signed_half_day_units');
+        $postedTabung=(int)DB::table('leave_ledger_entries')->where('tabung_account_id',$tabung->id)->sum('signed_half_day_units');
+        $a=(int)$reservation->annual_units;$t=(int)$reservation->tabung_units;
+        return ['year'=>(int)$annual->leave_year,'annual_required'=>$a,'tabung_required'=>$t,
+            'annual_posted'=>$postedAnnual,'tabung_posted'=>$postedTabung,
+            'annual_shortfall'=>$a>0?max(0,$a-$postedAnnual):0,'tabung_shortfall'=>$t>0?max(0,$t-$postedTabung):0];
+    }
+
+    /** Only a generic rejection gate is returned to the currently assigned approver. */
+    public function rejectionDisabledReason(int $requestId,int $revisionId): ?string
+    {
+        $r=DB::table('leave_requests')->where('id',$requestId)->first();
+        $rev=DB::table('leave_request_revisions')->where('id',$revisionId)->where('request_id',$requestId)->first();
+        if ($r===null||$rev===null||(int)$r->current_revision!==(int)$rev->revision) return 'Revision EL berubah. Muat semula.';
+        try {
+            $slots=$this->slots($r,$rev);
+            if($slots!==null) $this->assertConfirmed($r,$rev);
+        } catch (DomainException $e) { return $e->getMessage(); }
+        $funding=$this->funding($r,$rev);
+        if ($funding===null) return 'Sumber tempahan EL perlu disemak HR.';
+        if ($funding['annual_shortfall']>0||$funding['tabung_shortfall']>0) return 'Baki penolakan EL tidak mencukupi. Rujuk HR.';
+        return null;
+    }
+
     public function assertConfirmed(object $r,object $rev): void
     {
         $slots=$this->slots($r,$rev);

@@ -19,6 +19,7 @@ type Entry = {
     ends_on: string;
     session_mode: 'FULL' | 'AM' | 'PM' | 'UNSUPPORTED';
     decision_disabled_reason?: string | null;
+    el_rejection_disabled_reason?: string | null;
     can_view_team_overlap?: boolean;
     can_view_el_evidence?: boolean;
     is_final?: boolean;
@@ -85,7 +86,8 @@ function submit(
     id: number,
     action: 'decision' | 'withdraw' | 'partial' | 'cancellation' | 'cancellation/decision',
 ) {
-    if (action === 'decision' && props.page.data.find((entry) => entry.id === id)?.decision_disabled_reason) return;
+    const row=props.page.data.find((entry)=>entry.id===id);
+    if (action === 'decision' && (row?.decision_disabled_reason || (form.decision==='REJECT'&&row?.el_rejection_disabled_reason))) return;
     form.key ||= crypto.randomUUID();
     message.value = '';
     form.post(`/leave/annual/requests/${id}/${action}`, {
@@ -239,6 +241,7 @@ function resubmit(id: number) {
                                 </option>
                                 <option
                                     v-if="cancellations || row.is_final"
+                                    :disabled="!cancellations && !!row.el_rejection_disabled_reason"
                                     value="REJECT"
                                 >
                                     Tolak
@@ -260,6 +263,7 @@ function resubmit(id: number) {
                                 </option>
                             </select>
                         </label>
+                        <p v-if="!cancellations && row.el_rejection_disabled_reason" class="text-sm text-muted-foreground" role="status">Penolakan belum tersedia: {{row.el_rejection_disabled_reason}}</p>
                         <label class="block space-y-1">
                             <span>Alasan</span>
                             <textarea
@@ -283,6 +287,7 @@ function resubmit(id: number) {
                         </p>
                         <button
                             type="submit"
+                            :disabled="form.processing || !form.decision || (!cancellations && form.decision==='REJECT' && !!row.el_rejection_disabled_reason)"
                             class="min-h-11 rounded-lg bg-primary px-4 font-semibold text-primary-foreground disabled:opacity-50"
                         >
                             {{
