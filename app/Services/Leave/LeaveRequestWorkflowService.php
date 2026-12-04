@@ -115,7 +115,7 @@ class LeaveRequestWorkflowService
 
         $reservationOperationKey = 'resubmit:'.$key;
 
-        return DB::transaction(function () use ($userId, $requestId, $annualId, $tabungId, $key, $start, $end, $slots, $reason, $reservationOperationKey): array {
+        return DB::transaction(function () use ($userId, $requestId, $annualId, $tabungId, $key, $start, $end, $session, $slots, $reason, $reservationOperationKey): array {
             $this->lockSubmissionGuards();
             $this->assertRangeIntent(['start' => $start, 'end' => $end, 'session' => $session], $slots);
             $candidate = DB::table('leave_requests')->where('id', $requestId)->first(['employee_id']);

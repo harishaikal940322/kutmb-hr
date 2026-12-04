@@ -7,12 +7,13 @@ type Impact = {
     key: string; status: string; type: string; start: string; end: string;
     recorded_units: number; new_holiday_units: number; removed_dates: string[]; action: string;
     range_known: boolean; session_mode: string | null; proposed_units: number | null;
+    review_case?: { kind:string; reason:string } | null;
     approved_refund?: {annual_units:number;tabung_units:number;burn_units:number;effective_before:number;effective_after:number}|null;
     approved_source_evidence: {date:string;session:string;bucket:string|null;source_year:number|null;state:string}[] | null;
 };
 type Preview = { baseline: { id: number; label: string; linked: boolean } | null; added: string[]; removed: string[];
     rows: Impact[]; total: number; page: number; guard_count: number; reason: string | null;
-    activation_reason: string | null; preview_token: string | null; pending_reconciliation_count?: number; approved_refund_count?:number;approved_refund_units?:number;approved_burn_units?:number };
+    activation_reason: string | null; preview_token: string | null; pending_reconciliation_count?: number; approved_refund_count?:number;approved_refund_units?:number;approved_burn_units?:number; review_count?:number; draft_recalculation_count?:number };
 const props = defineProps<{ versionId: number }>();
 const data = ref<Preview | null>(null);
 const busy = ref(false);
@@ -100,6 +101,7 @@ onUnmounted(() => controller?.abort());
                                 <td class="px-3 py-2 text-xs">{{ row.removed_dates.join(', ') || '—' }}</td>
                                 <td class="px-3 py-2">
                                     {{ actionLabels[row.action] ?? 'Semakan HR' }}
+                                    <p v-if="row.review_case" class="mt-1 text-xs text-muted-foreground">{{ row.review_case.reason }}</p>
                                     <p v-if="row.approved_refund" class="mt-1 text-xs text-muted-foreground">AL {{ row.approved_refund.annual_units/2 }} hari · Tabung {{ row.approved_refund.tabung_units/2 }} hari · Lebihan lupus {{ row.approved_refund.burn_units/2 }} hari</p>
                                     <details v-if="row.approved_source_evidence?.length" class="mt-2 text-xs">
                                         <summary class="cursor-pointer font-medium text-primary">Sumber sesi asal</summary>
@@ -130,7 +132,7 @@ onUnmounted(() => controller?.abort());
                 <p v-for="message in activation.errors" :key="message" class="text-sm text-destructive" role="alert">{{ message }}</p>
                 <button type="submit" :disabled="!!data.activation_reason || !data.preview_token || !activation.reference.trim() || !activation.acknowledge || activation.processing" class="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{{ activation.processing ? 'Mengaktifkan…' : 'Aktifkan pindaan' }}</button>
                 <p v-if="!data.activation_reason && (!activation.reference.trim() || !activation.acknowledge)" class="text-xs text-muted-foreground">Isi rujukan dan tandakan pengesahan dahulu.</p>
-                <p class="text-xs text-muted-foreground">{{ data.pending_reconciliation_count ?? 0 }} permohonan pending akan dikira semula bersama pengaktifan. Jika sesi berubah, laluan kelulusan dikira semula dari peringkat pertama yang diperlukan; keputusan sokongan terdahulu kekal dalam sejarah. {{ data.approved_refund_count ?? 0 }} permohonan diluluskan: refund {{ (data.approved_refund_units??0)/2 }} hari, lebihan Tabung lupus {{ (data.approved_burn_units??0)/2 }} hari. Kes di luar skop dan penambahan sesi diluluskan memerlukan semakan HR.</p>
+                <p class="text-xs text-muted-foreground">{{ data.pending_reconciliation_count ?? 0 }} permohonan pending akan dikira semula bersama pengaktifan. Jika sesi berubah, laluan kelulusan dikira semula dari peringkat pertama yang diperlukan; keputusan sokongan terdahulu kekal dalam sejarah. {{ data.approved_refund_count ?? 0 }} permohonan diluluskan: refund {{ (data.approved_refund_units??0)/2 }} hari, lebihan Tabung lupus {{ (data.approved_burn_units??0)/2 }} hari. {{ data.review_count ?? 0 }} kes semakan HR akan direkodkan tanpa transaksi baki automatik. {{ data.draft_recalculation_count ?? 0 }} draf akan menggunakan kalendar baharu semasa dihantar semula. Lihat tab Kes rekonsiliasi selepas pengaktifan.</p>
             </form>
         </template>
     </section>

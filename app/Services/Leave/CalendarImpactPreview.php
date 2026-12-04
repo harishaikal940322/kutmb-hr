@@ -100,7 +100,8 @@ class CalendarImpactPreview
             $slots = DB::table('leave_request_days')->whereIn('revision_id', $records->pluck('revision_id'))
                 ->whereIn('leave_date', $added)->get(['revision_id', 'leave_date', 'session_code'])->groupBy('revision_id');
             $approvedRefunds=collect($assessment['approved_refunds']??[])->keyBy('key');
-            $rows = $records->map(function ($row) use ($slots, $removed, $added,$approvedRefunds): array {
+            $manualReviews = collect($assessment['review_cases'] ?? [])->keyBy('key');
+            $rows = $records->map(function ($row) use ($slots, $removed, $added,$approvedRefunds, $manualReviews): array {
                 $newHolidaySlots = $slots->get($row->revision_id, collect())->count();
                 $removedWithin = array_values(array_filter($removed, fn ($date) => $date >= $row->starts_on && $date <= $row->ends_on));
                 $action = match (true) {
@@ -138,6 +139,7 @@ class CalendarImpactPreview
                 $refund=$approvedRefunds->get($row->request_key);
                 return [
                     'approved_refund'=>$refund,
+                    'review_case' => $manualReviews->get($row->request_key),
                     'approved_source_evidence' => $sourceEvidence,
                     'key' => $row->request_key, 'status' => $row->status, 'type' => $row->leave_type,
                     'start' => $row->starts_on, 'end' => $row->ends_on,

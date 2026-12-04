@@ -118,6 +118,7 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class])->prefix('leave
         ->middleware(['permission:leave.reports.view', 'permission:leave.attendance.review'])->name('leave.annual.corrections.recover');
     Route::get('/correction-notices', [CorrectionRecoveryController::class, 'notices'])->name('leave.annual.correction-notices');
     Route::post('/correction-notices/{notice}/read', [CorrectionRecoveryController::class, 'read'])->whereNumber('notice')->name('leave.annual.correction-notices.read');
+    Route::post('/calendar-review-notices/{notice}/read', [CorrectionRecoveryController::class, 'readCalendarReview'])->whereNumber('notice')->name('leave.annual.calendar-review-notices.read');
     Route::post('/calendar-approved-notices/{notice}/read', [CorrectionRecoveryController::class, 'readCalendarApproved'])->whereNumber('notice')->name('leave.annual.calendar-approved-notices.read');
     Route::post('/calendar-notices/{notice}/read', [CorrectionRecoveryController::class, 'readCalendar'])->whereNumber('notice')->name('leave.annual.calendar-notices.read');
     Route::post('/transfer-notices/{notice}/read', [CorrectionRecoveryController::class, 'readTransfer'])->whereNumber('notice')->name('leave.annual.transfer-notices.read');
@@ -239,6 +240,8 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class, 'permission:lea
         Route::get('/', [LeaveCalendarDraftController::class, 'index'])->name('index');
         Route::post('/', [LeaveCalendarDraftController::class, 'storeVersion'])->name('store');
         Route::post('/{versionId}/amendment', [LeaveCalendarDraftController::class, 'createAmendment'])->whereNumber('versionId')->name('amendment');
+        Route::get('/{versionId}/review-cases', [LeaveCalendarDraftController::class, 'reviewCases'])->middleware('permission:leave.reports.view')->whereNumber('versionId')->name('review-cases');
+        Route::post('/{versionId}/review-cases/{caseId}', [LeaveCalendarDraftController::class, 'recordReview'])->middleware('permission:leave.reports.view')->whereNumber(['versionId', 'caseId'])->name('review-cases.record');
         Route::get('/{versionId}/impact', [LeaveCalendarDraftController::class, 'impact'])->middleware('permission:leave.reports.view')->whereNumber('versionId')->name('impact');
         Route::post('/{versionId}/activate-amendment', [LeaveCalendarDraftController::class, 'activateAmendment'])->middleware('permission:leave.reports.view')->whereNumber('versionId')->name('activate-amendment');
         Route::patch('/{versionId}/cancellation', [LeaveCalendarDraftController::class, 'setVersionCancellation'])->whereNumber('versionId')->name('cancellation');

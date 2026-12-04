@@ -130,6 +130,33 @@ class LeaveCalendarDraftController extends Controller
         return response()->json($result, headers: ['Cache-Control' => 'private, no-store']);
     }
 
+    public function reviewCases(Request $request, int $versionId, \App\Services\Leave\CalendarReviewReconciliation $review): JsonResponse
+    {
+        abort_unless($request->user()->status === 'ACTIVE' && $request->user()->can('leave.calendar.manage')
+            && $request->user()->can('leave.reports.view'), 403);
+        $data = $request->validate(['page' => ['sometimes', 'integer', 'min:1']]);
+        return response()->json($review->listing($versionId, (int) $request->user()->id, (int) ($data['page'] ?? 1)),
+            headers: ['Cache-Control' => 'private, no-store']);
+    }
+
+    public function recordReview(Request $request, int $versionId, int $caseId, \App\Services\Leave\CalendarReviewReconciliation $review): RedirectResponse
+    {
+        abort_unless($request->user()->status === 'ACTIVE' && $request->user()->can('leave.calendar.manage')
+            && $request->user()->can('leave.reports.view'), 403);
+        $data = $request->validate([
+            'action' => ['required', 'in:REFER,CLOSE_TERMINAL,RETAIN_ORIGINAL'],
+            'reference' => ['required', 'string', 'max:120'],
+            'note' => ['required', 'string', 'max:1000'],
+            'operation_key' => ['required', 'uuid'],
+        ]);
+        try {
+            $review->record($versionId, $caseId, (int) $request->user()->id, $data);
+        } catch (\DomainException $exception) {
+            throw ValidationException::withMessages(['action' => $exception->getMessage()]);
+        }
+        return back()->with('success', 'Tindakan semakan kalendar direkodkan.');
+    }
+
     public function storeVersion(Request $request): RedirectResponse
     {
         $request->merge(['label' => is_string($request->input('label')) ? trim($request->input('label')) : $request->input('label')]);

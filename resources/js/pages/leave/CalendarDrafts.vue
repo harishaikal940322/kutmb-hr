@@ -9,6 +9,7 @@ import CalendarDayEditForm from './CalendarDayEditForm.vue';
 import CalendarDayForm from './CalendarDayForm.vue';
 import CalendarSimulationForm from './CalendarSimulationForm.vue';
 import CalendarImpactPanel from './CalendarImpactPanel.vue';
+import CalendarReviewPanel from './CalendarReviewPanel.vue';
 type Version = {
     id: number; label: string; effective_from: string; effective_to: string | null;
     confirmed_at: string | null; confirmed_by: number | null; overlapping_ids: number[];
@@ -40,7 +41,7 @@ function createAmendment() {
         },
     });
 }
-const tabs = [{id:'days',label:'Tarikh cuti'},{id:'impact',label:'Semakan impak'},{id:'confirmation',label:'Pengesahan & status'},{id:'history',label:'Sejarah perubahan'}] as const;
+const tabs = [{id:'days',label:'Tarikh cuti'},{id:'impact',label:'Semakan impak'},{id:'review',label:'Kes rekonsiliasi'},{id:'confirmation',label:'Pengesahan & status'},{id:'history',label:'Sejarah perubahan'}] as const;
 const tab = ref<(typeof tabs)[number]['id']>('days');
 const selectedDayId = ref<number | null>(null);
 const showAdd = ref(false);
@@ -181,7 +182,7 @@ function submit() {
                     </div>
                     <p v-if="selected.overlapping_ids.length" class="rounded-lg border border-border bg-muted/30 p-2 text-sm text-muted-foreground">Tempoh bertindih dengan {{ selected.overlapping_ids.length }} versi lain. Semak sebelum pengesahan.</p>
                     <nav class="flex flex-wrap gap-1 border-b border-border" aria-label="Butiran versi kalendar">
-                        <button v-for="item in tabs.filter(item => item.id !== 'impact' || canViewImpact)" :key="item.id" type="button" class="min-h-10 border-b-2 px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring" :class="tab===item.id?'border-primary text-primary':'border-transparent text-muted-foreground hover:text-foreground'" :aria-current="tab===item.id?'page':undefined" @click="tab=item.id">{{ item.label }}</button>
+                        <button v-for="item in tabs.filter(item => (item.id !== 'impact' && item.id !== 'review') || canViewImpact)" :key="item.id" type="button" class="min-h-10 border-b-2 px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring" :class="tab===item.id?'border-primary text-primary':'border-transparent text-muted-foreground hover:text-foreground'" :aria-current="tab===item.id?'page':undefined" @click="tab=item.id">{{ item.label }}</button>
                     </nav>
                     <div v-show="tab==='days'" class="space-y-3">
                         <div class="flex flex-wrap gap-x-5 gap-y-1 text-sm"><span>Cuti umum <strong>{{ activeHolidays }}</strong></span><span>Cuti gantian <strong>{{ activeReplacements }}</strong></span><span class="text-muted-foreground">Dibatalkan <strong>{{ cancelledDays }}</strong></span></div>
@@ -219,6 +220,7 @@ function submit() {
                         </section>
                     </div>
                     <CalendarImpactPanel v-if="canViewImpact && tab==='impact'" :key="selected.id" :version-id="selected.id" />
+                    <CalendarReviewPanel v-if="canViewImpact && tab==='review'" :key="selected.id" :version-id="selected.id" />
                     <div v-show="tab==='confirmation'" class="space-y-3">
                         <h3 class="font-semibold">Semak dan sahkan versi</h3>
                         <ol class="space-y-2 rounded-lg border border-border p-3 text-sm">

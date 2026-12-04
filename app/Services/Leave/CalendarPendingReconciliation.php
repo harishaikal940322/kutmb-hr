@@ -16,12 +16,32 @@ class CalendarPendingReconciliation
 
     public function plan(stdClass $draft, array $changedDates): array
     {
-        $empty = ['plans' => [], 'approved_plans' => [], 'reason' => null];
+        $empty = ['plans' => [], 'approved_plans' => [], 'review_plans' => [], 'reason' => null];
         if ($changedDates === []) {
             return $empty;
         }
         $today = now('Asia/Kuala_Lumpur')->toDateString();
         $year = substr($today, 0, 4);
+        // Calendar amendments must not silently shorten or extend an open correction deadline.
+        $deadlines = DB::table('leave_correction_deadlines as d')
+            ->join('leave_request_revisions as rev', 'rev.id', '=', 'd.revision_id')
+            ->join('leave_requests as r', 'r.id', '=', 'rev.request_id')
+            ->where('r.status', 'DRAFT')->whereColumn('r.current_revision', 'rev.revision')
+            ->whereNull('d.closed_at')->whereNull('d.resubmitted_at')->whereNotNull('d.proposed_due_at')
+            ->get(['d.returned_at', 'd.proposed_due_at', 'r.request_key']);
+        foreach ($deadlines as $deadline) {
+            foreach ($changedDates as $date) {
+                if ($date <= substr($deadline->returned_at, 0, 10) || $date > substr($deadline->proposed_due_at, 0, 10)) continue;
+                try {
+                    $schedule = app(ConfirmedVersionLookup::class)->workingScheduleFor($date);
+                    if (in_array((int) (new DateTimeImmutable($date))->format('N'), $schedule->working_weekdays, true)) {
+                        return [...$empty, 'reason' => $deadline->request_key.': Pindaan menjejaskan tarikh akhir pembetulan yang masih aktif. Pengesahan kaedah rekonsiliasi tempoh HR diperlukan.'];
+                    }
+                } catch (\RuntimeException) {
+                    return [...$empty, 'reason' => 'Liputan jadual bagi tempoh pembetulan belum dapat disahkan.'];
+                }
+            }
+        }
         $active = DB::table('leave_requests as r')
             ->leftJoin('leave_request_revisions as rev', fn ($join) => $join->on('rev.request_id', '=', 'r.id')->on('rev.revision', '=', 'r.current_revision'))
             ->leftJoin('leave_request_range_intents as intent', 'intent.revision_id', '=', 'rev.id')
@@ -58,6 +78,7 @@ class CalendarPendingReconciliation
         $holidays = DB::table('leave_calendar_days')->where('calendar_version_id', $draft->id)->whereNull('cancelled_at')->whereNull('cancelled_by')->pluck('date')->all();
         $plans = [];
         $approved = [];
+        $reviews = [];
         foreach ($rows as $row) {
             $dates = array_values(array_filter($changedDates, fn ($date) => $date >= $row->starts_on && $date <= $row->ends_on));
             try {
@@ -71,12 +92,46 @@ class CalendarPendingReconciliation
             if ($working === [] && ! DB::table('leave_request_days')->where('revision_id',$row->revision_id)->whereIn('leave_date',$dates)->exists()) {
                 continue; // Non-working dates with no recorded sessions cannot affect this request.
             }
+            if ((int) $row->requester_user_id === (int) auth()->id()) {
+                return [...$empty, 'reason' => 'Pindaan yang memberi impak kepada permohonan sendiri memerlukan pegawai HR lain.'];
+            }
             if ($row->status === 'APPROVED' && $row->leave_type === 'AL') {
-                if ($row->starts_on < $draft->effective_from || $row->ends_on > $draft->effective_to) return [...$empty,'reason'=>'Julat cuti diluluskan melangkaui versi pindaan. Semakan HR diperlukan.'];
                 try {
-                    $refund=app(CalendarApprovedReconciliation::class)->plan($row,$holidays,array_values(array_intersect($changedDates,$holidays)));
-                    if ($refund!==null) $approved[]=$refund;
-                } catch (DomainException $e) { return [...$empty,'reason'=>$row->request_key.': '.$e->getMessage()]; }
+                    $openReview = DB::table('leave_calendar_review_cases as c')
+                        ->where('c.request_id', $row->id)->where('c.kind', '!=', 'DRAFT_RECALC')
+                        ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('leave_calendar_review_actions as a')
+                            ->whereColumn('a.case_id', 'c.id')->whereIn('a.action', ['CLOSE_TERMINAL', 'RETAIN_ORIGINAL']))->exists();
+                    if ($openReview) {
+                        throw new DomainException('Kes rekonsiliasi terdahulu masih terbuka; semakan HR diperlukan sebelum sebarang refund automatik.');
+                    }
+                    if ($row->starts_on < $draft->effective_from || $row->ends_on > $draft->effective_to) {
+                        throw new DomainException('Julat cuti diluluskan melangkaui versi pindaan.');
+                    }
+                    $refund = app(CalendarApprovedReconciliation::class)->plan($row, $holidays, array_values(array_intersect($changedDates, $holidays)));
+                    if ($refund !== null) $approved[] = $refund;
+                } catch (DomainException $e) {
+                    $reviews[] = app(CalendarReviewReconciliation::class)->plan($row, $dates, $holidays, 'APPROVED_REVIEW', $e->getMessage());
+                }
+                continue;
+            }
+            if (in_array($row->status, ['WAITING_CANCELLATION', 'IN_PROCESS_CANCELLATION'], true)) {
+                $reviews[] = app(CalendarReviewReconciliation::class)->plan($row, $dates, $holidays, 'CANCELLATION_PENDING', 'Tunggu keputusan pembatalan sebelum rekonsiliasi baki.');
+                continue;
+            }
+            if ($row->leave_type === 'EL') {
+                if ($row->status !== 'APPROVED') {
+                    return [...$empty, 'reason' => 'EL belum diluluskan memerlukan rekonsiliasi tempahan sebelum pengaktifan kalendar.'];
+                }
+                $reviews[] = app(CalendarReviewReconciliation::class)->plan($row, $dates, $holidays, 'EL_REVIEW', 'Semakan HR terhadap EL dan penggunaan sebenar diperlukan; tiada perubahan baki automatik.');
+                continue;
+            }
+            if ($row->status === 'DRAFT') {
+                if (! DB::table('leave_reservations')->where('id', $row->reservation_id)->where('status', 'RELEASED')->exists()
+                    || DB::table('leave_reservations')->where('active_request_key', $row->request_key)->exists()
+                    || ! DB::table('leave_workflow_actions')->where('revision_id', $row->revision_id)->where('action_code', 'RETURN_FOR_CORRECTION')->exists()) {
+                    return [...$empty, 'reason' => 'Draf tanpa bukti pelepasan pembetulan memerlukan semakan HR.'];
+                }
+                $reviews[] = app(CalendarReviewReconciliation::class)->plan($row, $dates, $holidays, 'DRAFT_RECALC', 'Draf menggunakan kalendar terkini semasa penghantaran semula; tiada tempahan aktif.');
                 continue;
             }
             if ($row->leave_type !== 'AL' || ! in_array($row->status, self::PENDING, true)
@@ -125,7 +180,7 @@ class CalendarPendingReconciliation
         }
         try { $approved=app(CalendarApprovedReconciliation::class)->project($approved); }
         catch (DomainException $e) { return [...$empty,'reason'=>$e->getMessage()]; }
-        return ['plans' => $plans, 'approved_plans'=>$approved, 'reason' => null];
+        return ['plans' => $plans, 'approved_plans' => $approved, 'review_plans' => $reviews, 'reason' => null];
     }
 
     public function apply(int $versionId, int $actorId, array $plans): void
