@@ -25,6 +25,42 @@ class CalendarPendingElEvidence
         }
     }
 
+    /** Historical pending EL: preserve the funded original AL hold and only release a proven decrease. */
+    public static function assertHistoricalSource(object $reservation, array $old, array $new): void
+    {
+        $year=(int)$reservation->leave_year;
+        $current=(int)now('Asia/Kuala_Lumpur')->format('Y');
+        $keys=fn(array $slots)=>array_map(fn($s)=>$s['date'].':'.$s['session'],$slots);
+        $oldKeys=$keys($old);$newKeys=$keys($new);
+        if($year>=$current||$new===[]||count($new)>=count($old)||array_diff($newKeys,$oldKeys)!==[]
+            || count($old)!==(int)$reservation->requested_units || count(array_unique($oldKeys))!==count($old)
+            ||count(array_unique($newKeys))!==count($new)||(int)$reservation->annual_units!==count($old)
+            ||(int)$reservation->tabung_units!==0||collect($old)->contains(fn($s)=>(int)substr($s['date'],0,4)!==$year)){
+            throw new DomainException('EL tahun lama terhad kepada pengurangan bukan sifar, sumber AL asal yang mencukupi dan tiada penambahan sesi.');
+        }
+        $alloc=DB::table('leave_reservation_slot_allocations')->where('reservation_id',$reservation->id)->orderBy('leave_date')->orderBy('session_code')->get();
+        $account=DB::table('leave_annual_accounts')->where('id',$reservation->annual_account_id)->first();
+        $tabung=DB::table('leave_tabung_accounts')->where('id',$reservation->tabung_account_id)->first();
+        $close=DB::table('leave_annual_year_closes')->where('annual_account_id',$reservation->annual_account_id)->first();
+        if($account===null||$tabung===null||(int)$account->employee_id!==(int)$reservation->employee_id
+            ||(int)$account->leave_year!==$year||(int)$tabung->employee_id!==(int)$reservation->employee_id
+            ||$alloc->count()!==count($old)||$alloc->map(fn($a)=>$a->leave_date.':'.$a->session_code)->all()!==$oldKeys
+            ||$alloc->contains(fn($a)=>$a->allocation_bucket!=='ANNUAL'||(int)$a->units!==1
+                ||(int)$a->annual_account_id!==(int)$reservation->annual_account_id||(int)$a->leave_year!==$year
+                ||$a->tabung_account_id!==null||$a->source_year!==null)
+            ||($close!==null&&((int)$close->employee_id!==(int)$reservation->employee_id||(int)$close->tabung_account_id!==(int)$tabung->id))){
+            throw new DomainException('Bukti akaun atau sesi EL tahun lama tidak lengkap.');
+        }
+        $posted=(int)DB::table('leave_ledger_entries')->where('annual_account_id',$account->id)->sum('signed_half_day_units');
+        $pending=app(LedgerPostedTotals::class)->pendingAnnualUnits((int)$account->id);
+        if($posted<$pending||($reservation->status==='ACTIVE'&&$pending<count($old)))throw new DomainException('Tempahan tahun lama mempunyai defisit; semakan HR diperlukan.');
+        if($close!==null){
+            $cap=(new TabungCapacity)->confirmedCapFor((int)$reservation->employee_id,$current);
+            $balance=(int)DB::table('leave_ledger_entries')->where('tabung_account_id',$tabung->id)->sum('signed_half_day_units');
+            if($cap===null||$balance<0||$balance>$cap)throw new DomainException('Sahkan had dan baki Tabung tahun semasa sebelum rekonsiliasi.');
+        }
+    }
+
     public static function requirements(array $old, array $new, int $requestId, string $requestKey): array
     {
         $index = fn (array $slots) => collect($slots)->keyBy(fn ($s) => $s['date'].':'.$s['session'])->all();

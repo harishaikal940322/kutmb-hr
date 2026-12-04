@@ -125,8 +125,8 @@ class CalendarPendingReconciliation
             $el = $row->leave_type === 'EL';
             if (! in_array($row->leave_type, ['AL','EL'], true) || ! in_array($row->status, self::PENDING, true)
                 || (int) $row->current_step_order < 1 || (bool) $row->attendance_review_required
-                || ($el ? ($row->ends_on > $today || substr($row->starts_on, 0, 4) !== $year
-                    || substr($row->ends_on, 0, 4) !== $year || $row->ends_on > substr($row->submitted_at, 0, 10))
+                || ($el ? ($row->ends_on > $today || substr($row->starts_on, 0, 4) !== substr($row->ends_on, 0, 4)
+                    || $row->ends_on > substr($row->submitted_at, 0, 10))
                     : ($row->starts_on <= $today
                     || ! in_array((int) substr($row->starts_on, 0, 4), [(int) $year, (int) $year + 1], true)
                     || ! in_array((int) substr($row->ends_on, 0, 4), [(int) $year, (int) $year + 1], true)))
@@ -144,7 +144,7 @@ class CalendarPendingReconciliation
             $reservation = DB::table('leave_reservations')->where('id', $row->reservation_id)->where('status', 'ACTIVE')->first();
             if ($reservation === null || (int) $reservation->employee_id !== (int) $row->employee_id
                 || $reservation->request_key !== $row->request_key || (int) $reservation->revision !== (int) $row->revision
-                || ! in_array((int) $reservation->leave_year, [(int) $year, (int) $year + 1], true)) {
+                || ($el ? (int)$reservation->leave_year>(int)$year : ! in_array((int) $reservation->leave_year, [(int) $year, (int) $year + 1], true))) {
                 return [...$empty, 'reason' => 'Reservation aktif tidak konsisten.'];
             }
             $old = DB::table('leave_request_days')->where('revision_id', $row->revision_id)->orderBy('leave_date')->orderBy('session_code')
@@ -171,11 +171,12 @@ class CalendarPendingReconciliation
             }
             if (count($old) !== (int) $reservation->requested_units || $old === []
                 || (int) substr($old[0]['date'], 0, 4) !== (int) $reservation->leave_year
-                || collect($old)->contains(fn ($slot) => $el ? ($slot['date'] > $today || substr($slot['date'],0,4) !== $year) : $slot['date'] <= $today)
+                || collect($old)->contains(fn ($slot) => $el ? ($slot['date'] > $today || (int)substr($slot['date'],0,4) !== (int)$reservation->leave_year) : $slot['date'] <= $today)
                 || ($new === [] && array_diff(array_column($old, 'date'), $holidays) !== [])) {
                 return [...$empty, 'reason' => 'Rekod asal tidak lengkap atau sebab sifar sesi tidak dapat disahkan.'];
             }
             $elChanges = [];
+            $historicalEl = $el && (int)$reservation->leave_year < (int)$year;
             if ($el && $old !== $new) {
                 try { CalendarPendingElEvidence::assertElapsed([...$old,...$new]); }
                 catch (DomainException $e) { return [...$empty,'reason'=>$row->request_key.': '.$e->getMessage()]; }
@@ -183,8 +184,12 @@ class CalendarPendingReconciliation
                     return [...$empty, 'reason' => $row->request_key.': EL retrospektif menjadi sifar sesi; keputusan HR khusus diperlukan sebelum pembatalan terminal.'];
                 }
                 if (! auth()->user()?->can('leave.attendance.review')
-                    || DB::table('leave_annual_year_closes')->where('annual_account_id', $reservation->annual_account_id)->exists()) {
-                    return [...$empty, 'reason' => 'Pengesahan penggunaan EL memerlukan pegawai HR berkuasa dan akaun tahun semasa terbuka.'];
+                    || (!$historicalEl && DB::table('leave_annual_year_closes')->where('annual_account_id', $reservation->annual_account_id)->exists())) {
+                    return [...$empty, 'reason' => 'Pengesahan penggunaan EL memerlukan pegawai HR berkuasa dan sumber yang sah.'];
+                }
+                if($historicalEl){
+                    try{CalendarPendingElEvidence::assertHistoricalSource($reservation,$old,$new);}
+                    catch(DomainException $e){return [...$empty,'reason'=>$row->request_key.': '.$e->getMessage()];}
                 }
                 $elChanges = CalendarPendingElEvidence::requirements($old, $new, (int) $row->id, $row->request_key);
             }
@@ -201,7 +206,7 @@ class CalendarPendingReconciliation
             // The old reservation preserves its account. The case account authorizes the new reservation.
             $plans[] = ['request' => (array) $row, 'annual_id' => $primaryId, 'primary_year' => $primaryYear,
                 'old_annual_id' => (int) $reservation->annual_account_id, 'old_primary_year' => (int) $reservation->leave_year,
-                'tabung_id' => (int) $reservation->tabung_account_id, 'old' => $old, 'new' => $new, 'support_history' => $supportHistory, 'el_changes' => $elChanges];
+                'tabung_id' => (int) $reservation->tabung_account_id, 'old' => $old, 'new' => $new, 'support_history' => $supportHistory, 'el_changes' => $elChanges, 'historical_el'=>$historicalEl];
         }
         try { $approved=app(CalendarApprovedReconciliation::class)->project($approved); }
         catch (DomainException $e) { return [...$empty,'reason'=>$e->getMessage()]; }
@@ -260,6 +265,9 @@ class CalendarPendingReconciliation
             }
             $number = (int) $r['revision'] + 1;
             $reservation = $balance->reserve($actorId, $r['request_key'], $number, $plan['annual_id'], $plan['tabung_id'], $plan['new'], $key.':reserve', null, $caseId);
+            if ($plan['historical_el'] && ((int)$reservation['annual_units']!==count($plan['new'])||(int)$reservation['tabung_units']!==0)) {
+                throw new DomainException('Tempahan pengganti EL tahun lama mesti mengekalkan sumber AL asal.');
+            }
             if ((int) $reservation['leave_year'] !== $plan['primary_year']) {
                 throw new DomainException('Tahun sumber reservation baharu tidak sepadan.');
             }

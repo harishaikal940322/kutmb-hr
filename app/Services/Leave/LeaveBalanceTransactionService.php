@@ -59,6 +59,7 @@ class LeaveBalanceTransactionService
                 throw new DomainException('Annual and Tabung accounts must exist and belong to the same employee.');
             }
             $this->assertActiveActor($actorId);
+            $historicalCalendarEl = null;
             if ($calendarCaseId !== null) {
                 if ($onBehalfSubmission !== null) {
                     throw new DomainException('Calendar reconciliation cannot use assisted-submission consent.');
@@ -70,7 +71,19 @@ class LeaveBalanceTransactionService
                     || ! DB::table('leave_reservations')->where('id', $case->old_reservation_id)->where('status', 'RELEASED')->exists()) {
                     throw new DomainException('Calendar reconciliation reservation does not match its authorized case.');
                 }
-                if ($case->leave_type === 'EL') CalendarPendingElEvidence::assertElapsed($slots);
+                if ($case->leave_type === 'EL') {
+                    CalendarPendingElEvidence::assertElapsed($slots);
+                    if ((int)$annual->leave_year<(int)now('Asia/Kuala_Lumpur')->format('Y')) {
+                        if(DB::transactionLevel()<2)throw new DomainException('Penggantian EL sejarah memerlukan transaksi pengaktifan.');
+                        $oldReservation=DB::table('leave_reservations')->where('id',$case->old_reservation_id)->lockForUpdate()->first();
+                        if($oldReservation===null||(int)$oldReservation->annual_account_id!==$annualAccountId
+                            ||(int)$oldReservation->tabung_account_id!==$tabungAccountId)throw new DomainException('Sumber tahun asal berubah.');
+                        $oldSlots=DB::table('leave_active_slots')->where('reservation_id',$oldReservation->id)->orderBy('leave_date')->orderBy('session_code')
+                            ->get(['leave_date','session_code'])->map(fn($v)=>['date'=>$v->leave_date,'session'=>$v->session_code])->all();
+                        CalendarPendingElEvidence::assertHistoricalSource($oldReservation,$oldSlots,$slots);
+                        $historicalCalendarEl=$oldReservation;
+                    }
+                }
             } elseif ((int) $employee->user_id === $actorId) {
                 if ($onBehalfSubmission !== null) {
                     throw new DomainException('An employee self-submission cannot include an HR-assisted consent record.');
@@ -228,6 +241,9 @@ class LeaveBalanceTransactionService
 
             }
 
+            if($historicalCalendarEl!==null&&($annualUnits!==$requestedUnits||$tabungUnits!==0)){
+                throw new DomainException('EL tahun lama mesti mengekalkan sumber AL asal tanpa kekurangan.');
+            }
             $reservationId = DB::table('leave_reservations')->insertGetId([
                 'employee_id' => $employee->id,
                 'history_marker_id' => $historyMarkerId,
@@ -253,6 +269,16 @@ class LeaveBalanceTransactionService
             }
             $this->recordActiveSlots($reservationId, (int) $employee->id, $slots);
             $this->recordEvent($reservationId, $operation['id'], 'RESERVED', $actorId);
+            if($historicalCalendarEl!==null && DB::table('leave_annual_year_closes')->where('annual_account_id',$annualAccountId)->exists()){
+                $releaseKey='calendar:'.$calendarCaseId.':release';
+                $release=DB::table('leave_reservation_events as evt')->join('leave_balance_operations as op','op.id','=','evt.balance_operation_id')
+                    ->where('evt.reservation_id',$historicalCalendarEl->id)->where('evt.event_code','RELEASED')
+                    ->where('op.operation_key',$releaseKey)->where('op.operation_type','RELEASE')->where('op.actor_id',$actorId)
+                    ->first(['op.id']);
+                if($release===null)throw new DomainException('Bukti pelepasan pengganti EL tahun lama tidak ditemui.');
+                app(AnnualLateReconciliationService::class)->reconcile($actorId,(int)$employee->id,$annualAccountId,$tabungAccountId,
+                    (int)$historicalCalendarEl->annual_units-$requestedUnits,(int)$release->id,$releaseKey,'RELEASE',(int)$historicalCalendarEl->id);
+            }
             $this->audit('hr.leave.balance_reserved', $reservationId, $operationKey);
 
             return $this->reservationResult($reservationId);
@@ -429,16 +455,19 @@ class LeaveBalanceTransactionService
                 : collect();
             $annualUnitsByAccount = $this->assertSlotAllocationConsistency($reservation, $employee, $tabung, $lockedAccounts['annual_accounts'], $allocations);
             $this->assertActiveActor($actorId);
+            $historicalCalendarEl = false;
             if ($reason === 'CALENDAR_RECONCILIATION') {
                 if ($calendarCaseId === null || $finalAssignmentId !== null || $deferAttendance) {
                     throw new DomainException('A dedicated calendar reconciliation case is required.');
                 }
                 $case = $this->assertCalendarCase($calendarCaseId, $actorId, $employee);
+                $currentYear=(int)now('Asia/Kuala_Lumpur')->format('Y');
+                $historicalCalendarEl=$case->leave_type==='EL'&&(int)$reservation->leave_year<$currentYear;
                 if ((int) $case->old_reservation_id !== $reservationId
-                    || ! in_array((int) $reservation->leave_year, [(int) now('Asia/Kuala_Lumpur')->format('Y'), (int) now('Asia/Kuala_Lumpur')->format('Y') + 1], true)
+                    || (!$historicalCalendarEl && ! in_array((int) $reservation->leave_year, [$currentYear, $currentYear+1], true))
                     || ($case->leave_type === 'EL'
-                        ? ((int) $reservation->leave_year !== (int) now('Asia/Kuala_Lumpur')->format('Y')
-                            || DB::table('leave_annual_year_closes')->where('annual_account_id', $reservation->annual_account_id)->exists()
+                        ? ((int) $reservation->leave_year > $currentYear
+                            || (!$historicalCalendarEl && DB::table('leave_annual_year_closes')->where('annual_account_id', $reservation->annual_account_id)->exists())
                             || DB::table('leave_active_slots')->where('reservation_id', $reservationId)
                                 ->where('leave_date', '>', now('Asia/Kuala_Lumpur')->toDateString())->exists())
                         : DB::table('leave_active_slots')->where('reservation_id', $reservationId)
@@ -446,9 +475,28 @@ class LeaveBalanceTransactionService
                     throw new DomainException('Reservation tidak memenuhi skop rekonsiliasi AL masa hadapan atau EL berlalu yang disahkan.');
                 }
                 if ($case->leave_type === 'EL') {
-                    CalendarPendingElEvidence::assertElapsed(DB::table('leave_active_slots')->where('reservation_id',$reservationId)
+                    $oldSlots=DB::table('leave_active_slots')->where('reservation_id',$reservationId)
                         ->orderBy('leave_date')->orderBy('session_code')->get(['leave_date','session_code'])
-                        ->map(fn($slot)=>['date'=>$slot->leave_date,'session'=>$slot->session_code])->all());
+                        ->map(fn($slot)=>['date'=>$slot->leave_date,'session'=>$slot->session_code])->all();
+                    CalendarPendingElEvidence::assertElapsed($oldSlots);
+                    if($historicalCalendarEl){
+                        if(DB::transactionLevel()<2||(int)$case->annual_account_id!==(int)$reservation->annual_account_id
+                            ||(int)$case->tabung_account_id!==(int)$reservation->tabung_account_id)throw new DomainException('Penggantian EL sejarah memerlukan transaksi dan sumber asal.');
+                        $proof=DB::table('leave_calendar_pending_el_evidence')->where('case_id',$calendarCaseId)->first();
+                        $findings=json_decode($proof->findings,true,flags:JSON_THROW_ON_ERROR);
+                        $removed=[];
+                        foreach($findings as $finding){
+                            if($finding['finding']!=='NOT_USED')throw new DomainException('EL tahun lama tidak menyokong penambahan sesi.');
+                            $removed[]=$finding['key'];
+                        }
+                        $requestId=(int)$case->request_id;
+                        $newSlots=array_values(array_filter($oldSlots,fn($v)=>!in_array($requestId.':'.$v['date'].':'.$v['session'],$removed,true)));
+                        if(count($oldSlots)-count($newSlots)!==count($removed)||count($newSlots)!==(int)$case->new_units
+                            ||!hash_equals($case->new_slots_hash,hash('sha256',json_encode($newSlots,JSON_THROW_ON_ERROR)))){
+                            throw new DomainException('Bukti pengurangan sesi EL sejarah tidak sepadan.');
+                        }
+                        CalendarPendingElEvidence::assertHistoricalSource($reservation,$oldSlots,$newSlots);
+                    }
                 }
             } elseif ($calendarCaseId !== null) {
                 throw new DomainException('Calendar case cannot authorize another release reason.');
@@ -498,7 +546,7 @@ class LeaveBalanceTransactionService
                         'annual_account_id' => $accountId, 'tabung_account_id' => $tabung->id,
                         'source_year' => $account->leave_year, 'units' => $units, 'created_at' => now(),
                     ]);
-                } elseif ((int) $account->leave_year < (int) now('Asia/Kuala_Lumpur')->format('Y')
+                } elseif (!$historicalCalendarEl && (int) $account->leave_year < (int) now('Asia/Kuala_Lumpur')->format('Y')
                     && DB::table('leave_annual_year_closes')->where('annual_account_id', $accountId)->exists()) {
                     app(AnnualLateReconciliationService::class)->reconcile($actorId, (int) $employee->id, (int) $accountId,
                         (int) $tabung->id, $units, $operation['id'], $operationKey, 'RELEASE', $reservationId);
