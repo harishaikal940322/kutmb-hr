@@ -7,11 +7,18 @@ type Detail = {id:number;request_key:string;status:string;display_name:string;re
 type Row = {id:number;request_key:string;status:string;display_name:string;requested_units:number;documents:number};
 type Doc = {id:number;case_id:number|null;mime_type:string;size_bytes:number;created_at:string};
 type Case = {id:number;reason:string;created_at:string;closure_note:string|null;closed_at:string|null};
-const props=defineProps<{access:AnnualAccess;detail:Detail|null;rows:{data:Row[];total:number;current_page:number;per_page:number}|null;documents:Doc[];cases:Case[];role:'staff'|'hr'|'approver'}>();
+type Absence = {revision_id:number;slots:{key:string;date:string;session:string}[];can_record:boolean;reason:string|null;latest:{evidence_reference:string;findings:{key:string;finding:string}[];created_at:string}|null;confirmed:boolean};
+const props=defineProps<{absence_review:Absence|null;access:AnnualAccess;detail:Detail|null;rows:{data:Row[];total:number;current_page:number;per_page:number}|null;documents:Doc[];cases:Case[];role:'staff'|'hr'|'approver'}>();
 const busy=ref(false), docPage=ref(1), casePage=ref(1), selected=ref<number|null>(null);
 const docs=computed(()=>props.documents.slice((docPage.value-1)*10,docPage.value*10));
 const cases=computed(()=>props.cases.slice((casePage.value-1)*10,casePage.value*10));
 const current=computed(()=>props.cases.find(c=>c.id===selected.value));
+const absencePage=ref(1);
+const absenceRows=computed(()=>(props.absence_review?.slots??[]).slice((absencePage.value-1)*10,absencePage.value*10));
+const absenceForm=useForm({revision_id:props.absence_review?.revision_id??0,key:'',evidence_reference:'',findings:(props.absence_review?.slots??[]).map(s=>({key:s.key,finding:''}))});
+const absenceReady=computed(()=>!!props.absence_review?.can_record&&!!absenceForm.evidence_reference.trim()&&absenceForm.findings.length>0&&absenceForm.findings.every(f=>!!f.finding));
+function absenceInput(key:string){return absenceForm.findings.find(f=>f.key===key);}
+function recordAbsence(){if(!absenceReady.value||absenceForm.processing)return;absenceForm.key||=crypto.randomUUID();absenceForm.post(base.value+'/absence',{preserveScroll:true,onSuccess:()=>absenceForm.reset()});}
 const asking=useForm({reason:'',key:''}), uploadForm=useForm({attachment:null as File|null}), closing=useForm({note:''});
 const base=computed(()=>'/leave/annual/requests/'+props.detail?.id+'/el-evidence');
 const fileFor=(id:number)=>props.documents.find(doc=>doc.case_id===id);
@@ -35,6 +42,20 @@ function close(){if(!current.value||current.value.closed_at||!closing.note.trim(
           </section>
           <template v-if="detail">
             <section class="space-y-2 rounded-xl border border-border bg-card p-4"><h2 class="font-semibold">{{ detail.display_name }}</h2><p class="break-all text-xs text-muted-foreground">{{ detail.request_key }} · {{ detail.status }} · {{ detail.requested_units/2 }} hari</p><p class="font-medium text-sm">Alasan kecemasan</p><p class="whitespace-pre-wrap break-words text-sm">{{ detail.reason }}</p></section>
+            <section v-if="role==='hr'&&absence_review" class="space-y-3 rounded-xl border border-border bg-card p-4">
+              <h2 class="font-semibold">Pengesahan ketidakhadiran EL hari semasa</h2>
+              <p class="text-sm text-muted-foreground">Rekod dapatan setiap sesi yang telah tamat. Pengesahan ini tidak meluluskan atau menolak cuti dan tidak memposting baki.</p>
+              <p v-if="absence_review.latest" class="text-sm">Dapatan terakhir: {{ absence_review.confirmed?'Semua sesi disahkan tidak hadir':'Masih memerlukan semakan' }} · {{absence_review.latest.created_at}} · Rujukan {{absence_review.latest.evidence_reference}}</p>
+              <p v-if="absence_review.reason" class="text-sm text-muted-foreground">{{absence_review.reason}}</p>
+              <form class="space-y-3" @submit.prevent="recordAbsence">
+                <div class="overflow-x-auto rounded-lg border border-border"><table class="w-full min-w-[35rem] text-left text-sm"><thead class="bg-secondary text-secondary-foreground"><tr><th class="p-2">Tarikh</th><th class="p-2">Sesi</th><th class="p-2">Dapatan terakhir</th><th class="p-2">Dapatan baharu</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="slot in absenceRows" :key="slot.key"><td class="p-2">{{slot.date}}</td><td class="p-2">{{slot.session}}</td><td class="p-2">{{({'ABSENCE_CONFIRMED':'Tidak hadir disahkan','NO_ABSENCE_CONFIRMED':'Tidak hadir tidak berlaku','UNCONFIRMED':'Belum disahkan'} as Record<string,string>)[absence_review.latest?.findings.find(f=>f.key===slot.key)?.finding??'']??'Belum direkod'}}</td><td class="p-2"><select v-if="absenceInput(slot.key)" :value="absenceInput(slot.key)?.finding" :disabled="!absence_review.can_record||absenceForm.processing" @change="absenceInput(slot.key)!.finding=($event.target as HTMLSelectElement).value" :aria-label="'Dapatan '+slot.date+' '+slot.session" class="rounded border border-input bg-background p-2"><option value="">Pilih dapatan</option><option value="ABSENCE_CONFIRMED">Tidak hadir disahkan</option><option value="NO_ABSENCE_CONFIRMED">Tidak hadir tidak berlaku</option><option value="UNCONFIRMED">Belum disahkan</option></select></td></tr><tr v-if="!absenceRows.length"><td colspan="4" class="p-3 text-muted-foreground">Tiada sesi untuk disahkan.</td></tr></tbody></table></div>
+                <CompactTablePagination label="Halaman sesi EL" :total="absence_review.slots.length" :page="absencePage" :page-size="10" @change="absencePage=$event"/>
+                <label class="block text-sm">Rujukan bukti<input v-model="absenceForm.evidence_reference" :disabled="!absence_review.can_record||absenceForm.processing" maxlength="255" class="mt-1 block w-full rounded border border-input bg-background p-2"/></label>
+                <p v-for="err in absenceForm.errors" :key="err" class="text-sm text-destructive">{{err}}</p>
+                <button :disabled="!absenceReady||absenceForm.processing" class="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50">Rekod dapatan HR</button>
+                <p v-if="absence_review.can_record&&!absenceReady" class="text-xs text-muted-foreground">Lengkapkan semua dapatan dan rujukan bukti.</p>
+              </form>
+            </section>
             <section class="space-y-3 rounded-xl border border-border bg-card p-4"><h2 class="font-semibold">Dokumen sokongan</h2>
               <div class="overflow-hidden rounded-lg border border-border"><div tabindex="0" role="region" aria-label="Dokumen EL" class="overflow-x-auto"><table class="w-full min-w-[28rem] text-left text-sm"><thead class="bg-secondary text-secondary-foreground"><tr><th scope="col" class="p-2">Dokumen</th><th scope="col" class="p-2">Tarikh</th><th scope="col" class="p-2">Tindakan</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="doc in docs" :key="doc.id"><td class="p-2">{{ doc.case_id?'Tambahan #'+doc.case_id:'Lampiran asal' }}<span class="block text-xs text-muted-foreground">{{ doc.mime_type }} · {{ Math.ceil(doc.size_bytes/1024) }} KB</span></td><td class="p-2">{{ doc.created_at }}</td><td class="p-2"><a :href="base+'/'+doc.id+'/download'" class="text-primary">Download</a></td></tr><tr v-if="!documents.length"><td colspan="3" class="p-3 text-muted-foreground">Tiada lampiran. Permohonan tidak disekat.</td></tr></tbody></table></div><CompactTablePagination label="Halaman dokumen" :total="documents.length" :page="docPage" :page-size="10" @change="docPage=$event" /></div>
             </section>

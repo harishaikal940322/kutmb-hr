@@ -579,7 +579,7 @@ class LeaveRequestWorkflowService
         $reason = $this->normalizeReason($reason);
 
         return DB::transaction(function () use ($actorId, $requestId, $operationKey, $decision, $reason): array {
-            if ($decision === 'RETURN_FOR_CORRECTION') {
+            if (in_array($decision, ['RETURN_FOR_CORRECTION', 'REJECT'], true)) {
                 $this->lockSubmissionGuards();
             }
             $candidate = DB::table('leave_requests')->where('id', $requestId)->first(['employee_id']);
@@ -647,8 +647,11 @@ class LeaveRequestWorkflowService
                 if ($request->leave_type === 'EL') {
                     $submittedOn = CarbonImmutable::parse($request->created_at, config('app.timezone'))
                         ->setTimezone('Asia/Kuala_Lumpur')->toDateString();
-                    if ($dates === [] || collect($dates)->contains(fn (string $date): bool => $date >= $submittedOn)) {
-                        throw new DomainException('Final rejection of EL submitted on the absence date requires HR confirmation of actual absence.');
+                    if ($dates === []) {
+                        throw new DomainException('Rekod sesi EL asal diperlukan.');
+                    }
+                    if (collect($dates)->contains(fn (string $date): bool => $date >= $submittedOn)) {
+                        app(ElSameDayAbsenceReview::class)->assertConfirmed($request, $revision);
                     }
                     $this->balances->debitRetrospectiveElRejection($actorId, (int) $revision->reservation_id, (int) $currentStep->assignment_id, $operationKey.':e');
                     $reviewCode = 'RETROSPECTIVE_EL_REJECTION';

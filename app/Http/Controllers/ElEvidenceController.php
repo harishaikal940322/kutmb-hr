@@ -26,7 +26,7 @@ class ElEvidenceController extends Controller
             ->selectSub(DB::table('leave_el_documents')->whereColumn('request_id', 'r.id')->selectRaw('COUNT(*)'), 'documents')
             ->orderByDesc('r.id')->paginate(15);
         return Inertia::render('leave/ElEvidence', ['access' => AnnualLeaveWorkflowController::capabilities($request->user()),
-            'rows' => $rows, 'detail' => null, 'documents' => [], 'cases' => [], 'role' => 'hr']);
+            'rows' => $rows, 'detail' => null, 'documents' => [], 'cases' => [], 'absence_review' => null, 'role' => 'hr']);
     }
 
     public function show(Request $request, int $leaveRequest, ElEvidenceService $service): Response
@@ -40,6 +40,7 @@ class ElEvidenceController extends Controller
                 'documents' => DB::table('leave_el_documents')->where('request_id', $leaveRequest)->orderBy('id')->get(['id', 'case_id', 'mime_type', 'size_bytes', 'created_at']),
                 'cases' => DB::table('leave_el_evidence_cases as c')->leftJoin('leave_el_evidence_closures as f', 'f.case_id', '=', 'c.id')
                     ->where('c.request_id', $leaveRequest)->orderByDesc('c.id')->get(['c.id', 'c.reason', 'c.created_at', 'f.note as closure_note', 'f.created_at as closed_at']),
+                'absence_review' => $role === 'hr' ? app(\App\Services\Leave\ElSameDayAbsenceReview::class)->view($r, $rev) : null,
                 'role' => $role];
         }, 3);
         return Inertia::render('leave/ElEvidence', [...$data, 'rows' => null, 'access' => AnnualLeaveWorkflowController::capabilities($request->user())]);
@@ -114,6 +115,31 @@ class ElEvidenceController extends Controller
             $service->audit((int) $request->user()->id, $leaveRequest, 'case_closed', 'el_case:'.$case);
         }, 3);
         return back()->with('success', 'Semakan ditutup tanpa mengubah status cuti.');
+    }
+
+    public function recordAbsence(Request $request, int $leaveRequest, ElEvidenceService $service, \App\Services\Leave\ElSameDayAbsenceReview $review): RedirectResponse
+    {
+        $data = $request->validate([
+            'revision_id' => ['required','integer','min:1'],
+            'key' => ['required','uuid'],
+            'evidence_reference' => ['required','string','max:255'],
+            'findings' => ['required','array','min:1','max:732'],
+            'findings.*.key' => ['required','string','distinct','max:13'],
+            'findings.*.finding' => ['required','in:ABSENCE_CONFIRMED,NO_ABSENCE_CONFIRMED,UNCONFIRMED'],
+        ]);
+        try {
+            DB::transaction(function () use ($request,$leaveRequest,$service,$review,$data): void {
+                foreach (['leave_calendar_confirmation_guard','leave_working_schedule_guard'] as $guard) {
+                    if (DB::table($guard)->where('id',1)->lockForUpdate()->first() === null) throw new DomainException('Guard kalendar tidak tersedia.');
+                }
+                [$r,$rev,,$role] = $service->scope($request->user(),$leaveRequest);
+                abort_unless($role === 'hr',403);
+                $review->record($r,$rev,(int)$request->user()->id,$data);
+            },3);
+        } catch (DomainException $e) {
+            throw ValidationException::withMessages(['findings'=>$e->getMessage()]);
+        }
+        return back()->with('success','Dapatan penggunaan EL direkodkan. Keputusan akhir kekal pada pelulus berkuasa.');
     }
 
     public function download(Request $request, int $leaveRequest, int $document, ElEvidenceService $service): \Symfony\Component\HttpFoundation\Response

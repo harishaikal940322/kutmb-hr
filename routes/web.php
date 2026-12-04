@@ -163,6 +163,7 @@ Route::middleware(['protected', EnsureLocalHrDevelopment::class])->prefix('leave
     Route::post('/', [AnnualLeaveWorkflowController::class, 'store'])->name('leave.annual.requests.store');
     Route::get('/{leaveRequest}/el-evidence', [\App\Http\Controllers\ElEvidenceController::class, 'show'])->whereNumber('leaveRequest');
     Route::get('/{leaveRequest}/el-evidence/{document}/download', [\App\Http\Controllers\ElEvidenceController::class, 'download'])->whereNumber(['leaveRequest', 'document']);
+    Route::post('/{leaveRequest}/el-evidence/absence', [\App\Http\Controllers\ElEvidenceController::class, 'recordAbsence'])->whereNumber('leaveRequest')->middleware(['permission:leave.reports.view','permission:leave.attendance.review']);
     Route::post('/{leaveRequest}/el-evidence/request', [\App\Http\Controllers\ElEvidenceController::class, 'ask'])->whereNumber('leaveRequest');
     Route::post('/{leaveRequest}/el-evidence/{case}/upload', [\App\Http\Controllers\ElEvidenceController::class, 'upload'])->whereNumber(['leaveRequest', 'case']);
     Route::post('/{leaveRequest}/el-evidence/{case}/close', [\App\Http\Controllers\ElEvidenceController::class, 'close'])->whereNumber(['leaveRequest', 'case']);
