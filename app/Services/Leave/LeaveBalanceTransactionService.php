@@ -705,9 +705,9 @@ class LeaveBalanceTransactionService
      * Verify the immutable calendar evidence before cancelling a remaining future AL
      * reservation. Original allocation/debit totals are never rewritten.
      */
-    private function verifiedCalendarCancellationEvidence(object $reservation, object $revision, Collection $allocations): array
+    private function verifiedCalendarCancellationEvidence(object $reservation, object $revision, Collection $allocations, ?int $currentPartialId = null): array
     {
-        $result = ['annual' => [], 'tabung' => [], 'debits' => []];
+        $result = ['annual' => [], 'tabung' => [], 'debits' => [], 'allocation_ids' => []];
         $cases = DB::table('leave_calendar_approved_refunds')->where('reservation_id', $reservation->id)->lockForUpdate()->get();
         if ($cases->isEmpty()) {
             return $result;
@@ -718,7 +718,8 @@ class LeaveBalanceTransactionService
             || DB::table('leave_annual_year_closes')->where('annual_account_id', $reservation->annual_account_id)->exists()
             || DB::table('leave_annual_commitments')->where('reservation_id', $reservation->id)->exists()
             || DB::table('leave_request_partial_cancellations')->where('request_id', $revision->request_id)
-                ->whereIn('status', ['REQUESTED', 'HR_VERIFIED', 'CONFIRMED'])->exists()) {
+                ->whereIn('status', ['REQUESTED', 'HR_VERIFIED', 'CONFIRMED'])
+                ->when($currentPartialId !== null, fn ($query) => $query->where('id', '<>', $currentPartialId))->exists()) {
             throw new DomainException('Pembatalan selepas refund kalendar memerlukan rekonsiliasi HR bagi sumber atau kes ini.');
         }
         $proof = DB::table('leave_calendar_approved_refund_slots as f')
@@ -760,6 +761,7 @@ class LeaveBalanceTransactionService
                 || $f->source_year != $allocation->source_year) {
                 throw new DomainException('Sumber refund kalendar tidak sepadan dengan debit asal.');
             }
+            $result['allocation_ids'][] = (int) $allocation->id;
             $bucket = $allocation->allocation_bucket === 'ANNUAL' ? 'annual' : 'tabung';
             $source = (int) ($bucket === 'annual' ? $allocation->annual_account_id : $allocation->source_year);
             $result[$bucket][$source] = ($result[$bucket][$source] ?? 0) + 1;
@@ -868,6 +870,7 @@ class LeaveBalanceTransactionService
             if ($operation['replay']) {
                 return [...$this->reservationResult((int) $operation['event']->reservation_id), 'refunded_units' => $unusedUnits];
             }
+            $calendar = $this->verifiedCalendarCancellationEvidence($reservation, $requestRevision, $allocations, $partialCancellationId);
             $unusedUnitsByAccount = [];
             $unusedTabungBySource = [];
             $originalTabungBySource = $this->tabungUnitsBySource($reservation, $allocations);
@@ -882,7 +885,7 @@ class LeaveBalanceTransactionService
                 $unusedUnitsByAccount[(int) $reservation->annual_account_id] = $unusedUnits;
             } else {
                 foreach ($allocations as $allocation) {
-                    if (! $isUnused($allocation)) {
+                    if (! $isUnused($allocation) || in_array((int) $allocation->id, $calendar['allocation_ids'], true)) {
                         continue;
                     }
                     if ($allocation->allocation_bucket === 'ANNUAL') {
@@ -900,7 +903,6 @@ class LeaveBalanceTransactionService
             $currentYear = (int) now('Asia/Kuala_Lumpur')->format('Y');
             // Original-year accounts remain authoritative. Closed-year refunds are reconciled
             // in this same operation; unposted commitments are handled without ledger credit.
-            if (DB::table('leave_calendar_approved_refunds')->where('reservation_id',$reservationId)->exists()) throw new DomainException('Refund kalendar telah direkodkan; rekonsiliasi baki sesi efektif diperlukan.');
             $historicalRefunds = [];
             $postedUnitsByAccount = $annualUnitsByAccount;
             $tabungExcess = 0;
@@ -969,6 +971,9 @@ class LeaveBalanceTransactionService
                     || $usage->source_year !== null || $usage->reverses_entry_id !== null) {
                     throw new DomainException('An original Annual Leave usage entry does not match its source allocation.');
                 }
+                if ($calendar['allocation_ids'] !== [] && ! $this->matchesCalendarReversal($usage, $calendar['debits'], $calendar['annual'][$accountId] ?? 0)) {
+                    throw new DomainException('Reversal AL terdahulu tidak sepadan dengan bukti kalendar.');
+                }
                 $refundUnits = $unusedUnitsByAccount[$accountId] ?? 0;
                 if ($refundUnits < 1) {
                     continue;
@@ -1009,6 +1014,9 @@ class LeaveBalanceTransactionService
                 if ($usage === null || (int) $usage->tabung_account_id !== (int) $tabung->id
                     || $usage->annual_account_id !== null || (int) $usage->signed_half_day_units !== -$originalUnits || $usage->reverses_entry_id !== null) {
                     throw new DomainException('The original Tabung usage does not match its source map.');
+                }
+                if ($calendar['allocation_ids'] !== [] && ! $this->matchesCalendarReversal($usage, $calendar['debits'], $calendar['tabung'][$sourceYear] ?? 0)) {
+                    throw new DomainException('Reversal Tabung terdahulu tidak sepadan dengan bukti kalendar.');
                 }
                 $refundUnits = $unusedTabungBySource[$sourceYear] ?? 0;
                 if ($refundUnits === 0) {

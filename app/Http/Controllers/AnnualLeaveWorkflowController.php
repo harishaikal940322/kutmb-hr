@@ -217,7 +217,9 @@ class AnnualLeaveWorkflowController extends Controller
                         && $returnedForCorrection && $row->session_mode !== 'UNSUPPORTED',
                     'can_request_partial' => $page === $history && $row->leave_type === 'AL' && $row->status === 'APPROVED'
                         && $row->starts_on !== null && $row->starts_on <= $today && $row->ends_on >= $today
-                        && $calendarUnits===0 && ! in_array($partialStatus, ['REQUESTED', 'HR_VERIFIED', 'CONFIRMED'], true),
+                        && ($calendarUnits === 0 || ($calendarUnits < (int) $row->requested_units
+                            && substr($row->starts_on, 0, 4) === substr($today, 0, 4)))
+                        && ! in_array($partialStatus, ['REQUESTED', 'HR_VERIFIED', 'CONFIRMED'], true),
                     'can_withdraw' => $ownFutureAnnual && $row->current_step_order !== null,
                     'can_request_cancellation' => $ownFutureAnnual && $row->status === 'APPROVED'
                         && ($calendarUnits === 0 || ($calendarUnits < (int) $row->requested_units
