@@ -734,7 +734,7 @@ class LeaveBalanceTransactionService
         if ($lock && DB::transactionLevel() < 1) throw new DomainException('Semakan sumber memerlukan transaksi.');
         if (!$lock && !$forUsage) throw new DomainException('Semakan pembatalan memerlukan lock transaksi.');
         $result = ['annual' => [], 'tabung' => [], 'debits' => [], 'allocation_ids' => [], 'unposted_annual' => []];
-        $cases = DB::table('leave_calendar_approved_refunds')->where('reservation_id', $reservation->id)->when($lock, fn($q)=>$q->lockForUpdate())->get();
+        $cases = DB::table('leave_calendar_approved_refunds')->where('reservation_id', $reservation->id)->orderBy('id')->when($lock, fn($q)=>$q->lockForUpdate())->get();
         $commitment = DB::table('leave_annual_commitments')->where('reservation_id', $reservation->id)->when($lock, fn($q)=>$q->lockForUpdate())->first();
         $commitmentProof = ['units'=>0,'allocation_ids'=>[],'slot_ids'=>[]];
         if ($commitment !== null) {
@@ -760,7 +760,7 @@ class LeaveBalanceTransactionService
                 }
                 $result['unposted_annual'][(int) $commitment->annual_account_id] = $proof['units'];
                 $result['allocation_ids'] = $proof['allocation_ids'];
-                if ($cases->isEmpty()) return $result;
+                if ($cases->isEmpty()) { sort($result['allocation_ids'],SORT_NUMERIC); return $result; }
             }
         }
         if ($cases->isEmpty()) {
@@ -789,7 +789,7 @@ class LeaveBalanceTransactionService
         $proof = DB::table('leave_calendar_approved_refund_slots as f')
             ->join('leave_calendar_approved_refunds as c', 'c.id', '=', 'f.refund_id')
             ->join('leave_ledger_entries as e', 'e.id', '=', 'f.refund_entry_id')
-            ->where('c.reservation_id', $reservation->id)
+            ->where('c.reservation_id', $reservation->id)->orderBy('f.id')
             ->get(['f.slot_id', 'f.allocation_id', 'f.refund_id', 'f.refund_entry_id', 'e.reverses_entry_id',
                 'e.annual_account_id', 'e.tabung_account_id', 'e.source_year', 'e.kind', 'e.signed_half_day_units',
                 'e.balance_operation_id']);
@@ -848,6 +848,10 @@ class LeaveBalanceTransactionService
         if ($proof->count() !== array_sum($result['annual']) + array_sum($result['tabung'])) {
             throw new DomainException('Bukti refund kalendar mempunyai sesi yang tidak dikenali.');
         }
+        sort($result['allocation_ids'],SORT_NUMERIC);
+        foreach (['annual','tabung','debits','unposted_annual'] as $key) ksort($result[$key],SORT_NUMERIC);
+        foreach ($result['debits'] as &$entries) ksort($entries,SORT_NUMERIC);
+        unset($entries);
         return $result;
     }
 

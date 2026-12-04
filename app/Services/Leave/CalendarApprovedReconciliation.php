@@ -54,6 +54,10 @@ class CalendarApprovedReconciliation
         $event=DB::table('leave_reservation_events')->where('reservation_id',$reservation->id)->where('event_code','COMMITTED')->first();
         if ($event===null) throw new DomainException('Debit asal kelulusan tidak ditemui.');
         $entries=DB::table('leave_ledger_entries')->where('balance_operation_id',$event->balance_operation_id)->where('kind','approved_leave_use')->orderBy('id')->get();
+        $allocations=DB::table('leave_reservation_slot_allocations')->where('reservation_id',$reservation->id)->orderBy('id')->get();
+        $proof=app(LeaveBalanceTransactionService::class)->verifiedCalendarCancellationEvidence(
+            $reservation,(object)['request_id'=>$r->id,'revision'=>$r->revision],$allocations,forUsage:true,lock:false);
+        $priorDebits=$proof['debits'];
         $groups=[];$released=[];$committed=[];$all=[];
         foreach($slots as $slot) {
             $key=$slot->leave_date.':'.$slot->session_code;
@@ -67,8 +71,9 @@ class CalendarApprovedReconciliation
             $bucket=$isAnnual?'AL':'T:'.$slot->source_year;
             $groups[$bucket]=($groups[$bucket]??0)+1;
             $all[$key]=['slot_id'=>(int)$slot->slot_id,'allocation_id'=>(int)$slot->allocation_id,'date'=>$slot->leave_date,'session'=>$slot->session_code,'bucket'=>$bucket];
-            if($slot->status==='COMMITTED') $committed[$key]=$all[$key];
-            elseif($slot->status==='RELEASED' && DB::table('leave_calendar_approved_refund_slots')->where('slot_id',$slot->slot_id)->exists()) $released[$bucket]=($released[$bucket]??0)+1;
+            $wasReleased=in_array((int)$slot->allocation_id,$proof['allocation_ids'],true);
+            if($slot->status==='COMMITTED' && !$wasReleased) $committed[$key]=$all[$key];
+            elseif($slot->status==='RELEASED' && $wasReleased) $released[$bucket]=($released[$bucket]??0)+1;
             else throw new DomainException('Sesi pernah diubah melalui proses lain; semakan HR diperlukan.');
         }
         if (($groups['AL']??0)!==(int)$reservation->annual_units || array_sum($groups)-($groups['AL']??0)!==(int)$reservation->tabung_units || count($groups)!==$entries->count()) {
@@ -80,12 +85,21 @@ class CalendarApprovedReconciliation
                 ? ((int)$entry->annual_account_id===(int)$annual->id && $entry->tabung_account_id===null && $entry->source_year===null)
                 : ((int)$entry->tabung_account_id===(int)$tabung->id && $entry->annual_account_id===null && (int)$entry->source_year===(int)substr($bucket,2)));
             $entry=$matches->first();
-            if($matches->count()!==1 || (int)$entry->signed_half_day_units!==-$units || $entry->reverses_entry_id!==null
-                || (int)DB::table('leave_ledger_entries')->where('reverses_entry_id',$entry->id)->sum('signed_half_day_units')!==($released[$bucket]??0)) {
-                throw new DomainException('Debit asal atau sejarah reversal tidak sepadan dengan sesi.');
+            if($matches->count()!==1 || (int)$entry->signed_half_day_units!==-$units || $entry->reverses_entry_id!==null) {
+                throw new DomainException('Debit asal tidak sepadan dengan sesi.');
             }
+            $expected=$priorDebits[(int)$entry->id]??[];
+            $reversals=DB::table('leave_ledger_entries')->where('reverses_entry_id',$entry->id)->orderBy('id')->get();
+            if(array_sum($expected)!==($released[$bucket]??0)||array_sum($expected)>$units
+                ||$reversals->count()!==count($expected)||$reversals->contains(fn($e)=>
+                    $e->kind!=='approved_leave_calendar_refund'||(int)$e->signed_half_day_units!==($expected[(int)$e->id]??0)
+                    ||$e->annual_account_id!=$entry->annual_account_id||$e->tabung_account_id!=$entry->tabung_account_id||$e->source_year!=$entry->source_year)){
+                throw new DomainException('Sejarah reversal tidak sepadan dengan bukti setiap sesi.');
+            }
+            unset($priorDebits[(int)$entry->id]);
             $debits[$bucket]=(int)$entry->id;
         }
+        if($priorDebits!==[])throw new DomainException('Bukti reversal tidak berpaut kepada debit asal.');
         $new=[];
         try {
             $end=new DateTimeImmutable($r->ends_on);
@@ -111,7 +125,7 @@ class CalendarApprovedReconciliation
         if($tabungUnits>0&&$cap===null)throw new DomainException('Sahkan had Tabung semasa sebelum refund.');
         return ['request'=>(array)$r,'annual_id'=>(int)$annual->id,'tabung_id'=>(int)$tabung->id,
             'slots'=>$refund,'amounts'=>$amounts,'annual_units'=>$amounts['AL']??0,'tabung_units'=>$tabungUnits,
-            'cap'=>$cap,'effective_before'=>count($committed),'effective_after'=>count($new)];
+            'cap'=>$cap,'prior_proof'=>$proof,'effective_before'=>count($committed),'effective_after'=>count($new)];
     }
 
     /** Preview sequential aggregate cap disposal, without writing the ledger. */
