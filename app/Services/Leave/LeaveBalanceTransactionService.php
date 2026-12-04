@@ -158,8 +158,7 @@ class LeaveBalanceTransactionService
                         if ($creditEntry !== null || DB::table('leave_ledger_entries')->where('annual_account_id', $account->id)->exists()) {
                             throw new DomainException('Next-year opening ledger must remain unposted until official credit.');
                         }
-                        $postedForYear = (int) $confirmed->confirmed_half_day_units - (int) DB::table('leave_annual_commitments')
-                            ->where('annual_account_id', $account->id)->where('status', 'COMMITTED')->sum('units');
+                        $postedForYear = (int) $confirmed->confirmed_half_day_units - app(CalendarCommitmentEvidence::class)->committedUnits((int) $account->id);
                     }
                     $needed = count(array_filter($slots, fn (array $slot): bool => (int) substr($slot['date'], 0, 4) === $slotYear));
                     if ($postedForYear - $this->sumFor('annual_units', 'annual_account_id', (int) $account->id) < $needed) {
@@ -188,8 +187,7 @@ class LeaveBalanceTransactionService
                         if ($posted['annual_half_day_units'] > PHP_INT_MAX - $confirmedUnits) {
                             throw new OverflowException('The confirmed future-year entitlement exceeds the supported integer range.');
                         }
-                        $commitments = (int) DB::table('leave_annual_commitments')->where('annual_account_id', $annualAccountId)
-                            ->where('status', 'COMMITTED')->sum('units');
+                        $commitments = app(CalendarCommitmentEvidence::class)->committedUnits($annualAccountId);
                         $posted['annual_half_day_units'] += $confirmedUnits - $commitments;
                     } elseif ((int) $creditEntry->signed_half_day_units !== (int) $registeredEntitlement->confirmed_half_day_units) {
                         throw new DomainException('The posted annual credit does not match its registered future-year entitlement.');
@@ -308,7 +306,7 @@ class LeaveBalanceTransactionService
                 $confirmation = DB::table('leave_annual_entitlement_confirmations')->where('annual_account_id', $accountId)->lockForUpdate()->first();
                 $credit = DB::table('leave_ledger_entries')->where('annual_account_id', $accountId)->where('kind', 'annual_entitlement_credit')->first();
                 if ($accountYear === $currentYear + 1 && $credit === null) {
-                    $committed = (int) DB::table('leave_annual_commitments')->where('annual_account_id', $accountId)->where('status', 'COMMITTED')->sum('units');
+                    $committed = app(CalendarCommitmentEvidence::class)->committedUnits((int) $accountId);
                     $pending = $this->sumFor('annual_units', 'annual_account_id', (int) $accountId);
                     if ($confirmation === null || (int) $reservation->tabung_units !== 0 || $hasCommitment
                         || $committed + $pending > (int) $confirmation->confirmed_half_day_units

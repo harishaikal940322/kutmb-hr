@@ -17,13 +17,15 @@ type ElRequirement = {key:string;request_key:string;request_id:number;date:strin
 type ElFinding = {key:string;finding:string;evidence_reference:string};
 type Preview = { baseline: { id: number; label: string; linked: boolean } | null; added: string[]; removed: string[];
     rows: Impact[]; total: number; page: number; guard_count: number; reason: string | null;
-    activation_reason: string | null; preview_token: string | null; pending_reconciliation_count?: number; zero_cancel_count?: number; pending_primary_year_changes?: number; pending_el_requirements?: ElRequirement[]; deadline_reconciliation_count?: number; deadline_changes?: {key:string;before:string;after:string;reminder_before:string|null;reminder_after:string|null}[]; approved_refund_count?:number;approved_refund_units?:number;approved_burn_units?:number; review_count?:number; draft_recalculation_count?:number };
+    activation_reason: string | null; preview_token: string | null; pending_reconciliation_count?: number; zero_cancel_count?: number; pending_primary_year_changes?: number; commitment_reduction_count?:number; commitment_reduction_units?:number; commitment_reductions?:{key:string;year:number;before:number;after:number;units:number}[]; pending_el_requirements?: ElRequirement[]; deadline_reconciliation_count?: number; deadline_changes?: {key:string;before:string;after:string;reminder_before:string|null;reminder_after:string|null}[]; approved_refund_count?:number;approved_refund_units?:number;approved_burn_units?:number; review_count?:number; draft_recalculation_count?:number };
 const props = defineProps<{ versionId: number }>();
 const data = ref<Preview | null>(null);
 const busy = ref(false);
 const error = ref('');
 const page = ref(1);
 const deadlinePage = ref(1);
+const commitmentPage = ref(1);
+const commitmentRows = computed(() => (data.value?.commitment_reductions??[]).slice((commitmentPage.value-1)*10,commitmentPage.value*10));
 const deadlineRows = computed(() => (data.value?.deadline_changes ?? []).slice((deadlinePage.value - 1) * 10, deadlinePage.value * 10));
 let controller: AbortController | undefined;
 const activation = useForm({ preview_token: '', reference: '', acknowledge: false, el_findings: [] as ElFinding[] });
@@ -63,6 +65,7 @@ async function load(next = 1) {
     error.value = '';
     data.value = null;
     deadlinePage.value = 1;
+    commitmentPage.value = 1;
     activation.acknowledge = false;
     try {
         const response = await fetch(`/leave/calendar-drafts/${props.versionId}/impact?page=${next}`, {
@@ -146,6 +149,12 @@ onUnmounted(() => controller?.abort());
                 <CompactTablePagination label="Halaman calon semakan" :total="data.total" :page="page" :page-size="10" :busy="busy" @change="load" />
             </div>
             <p class="text-xs text-muted-foreground">Preview menggunakan julat asal jika tersedia, atau julat sesi untuk rekod lama. Ini bukan jumlah refund. Rekod lama tanpa julat asal, pembatalan separa, penggunaan sebenar dan sumber baki perlu disahkan sebelum pengiraan muktamad. Guard menyemak sejarah pada tarikh yang berubah; jumlahnya boleh berbeza daripada calon semakan. Rekod di luar tarikh pindaan tidak menghalang pengaktifan jika julat asal dapat disahkan.</p>
+            <details v-if="data.commitment_reductions?.length" open class="rounded-lg border border-border p-3 space-y-2">
+                <summary class="cursor-pointer text-sm font-medium">Pengurangan komitmen belum diposting ({{data.commitment_reduction_count}})</summary>
+                <p class="text-xs text-muted-foreground">Tiada refund ledger. Hanya komitmen efektif akan didebit selepas kredit tahunan.</p>
+                <div class="overflow-x-auto"><table class="w-full min-w-[32rem] text-left text-xs"><thead class="bg-secondary text-secondary-foreground"><tr><th class="p-2">Permohonan</th><th class="p-2">Tahun</th><th class="p-2">Komitmen sebelum</th><th class="p-2">Dilepaskan</th><th class="p-2">Komitmen efektif</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="row in commitmentRows" :key="row.key"><td class="p-2 break-all">{{row.key}}</td><td class="p-2">{{row.year}}</td><td class="p-2">{{row.before/2}} hari</td><td class="p-2">{{row.units/2}} hari</td><td class="p-2">{{row.after/2}} hari</td></tr></tbody></table></div>
+                <CompactTablePagination label="Halaman komitmen" :total="data.commitment_reductions.length" :page="commitmentPage" :page-size="10" :busy="busy" @change="commitmentPage=$event"/>
+            </details>
             <details v-if="data.deadline_changes?.length" class="rounded-lg border border-border p-3">
                 <summary class="cursor-pointer text-sm font-medium">Deadline pembetulan terjejas ({{ data.deadline_reconciliation_count }})</summary>
                 <p class="mt-2 text-xs text-muted-foreground">Deadline dikira semula mengikut kalendar baharu tanpa memendekkan tempoh yang telah diberikan.</p>
@@ -170,7 +179,7 @@ onUnmounted(() => controller?.abort());
                 <p v-for="message in activation.errors" :key="message" class="text-sm text-destructive" role="alert">{{ message }}</p>
                 <button type="submit" :disabled="!!data.activation_reason || !data.preview_token || !activation.reference.trim() || !activation.acknowledge || !elReady || activation.processing" class="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{{ activation.processing ? 'Mengaktifkan…' : 'Aktifkan pindaan' }}</button>
                 <p v-if="!data.activation_reason && (!activation.reference.trim() || !activation.acknowledge)" class="text-xs text-muted-foreground">Isi rujukan dan tandakan pengesahan dahulu.</p>
-                <p class="text-xs text-muted-foreground">{{ data.pending_reconciliation_count ?? 0 }} permohonan pending akan dikira semula bersama pengaktifan ({{ data.zero_cancel_count ?? 0 }} akan dibatalkan oleh Sistem kerana sifar hari; {{ data.pending_primary_year_changes ?? 0 }} bertukar tahun akaun utama). Jika sesi berubah, laluan kelulusan dikira semula dari peringkat pertama yang diperlukan; keputusan sokongan terdahulu kekal dalam sejarah. {{ data.approved_refund_count ?? 0 }} permohonan diluluskan: refund {{ (data.approved_refund_units??0)/2 }} hari, lebihan Tabung lupus {{ (data.approved_burn_units??0)/2 }} hari. {{ data.review_count ?? 0 }} kes semakan HR akan direkodkan tanpa transaksi baki automatik. {{ data.draft_recalculation_count ?? 0 }} draf akan menggunakan kalendar baharu semasa dihantar semula. {{ data.deadline_reconciliation_count ?? 0 }} deadline pembetulan akan dikira semula tanpa dipendekkan. Lihat tab Kes rekonsiliasi selepas pengaktifan.</p>
+                <p class="text-xs text-muted-foreground">{{ data.pending_reconciliation_count ?? 0 }} permohonan pending akan dikira semula bersama pengaktifan ({{ data.zero_cancel_count ?? 0 }} akan dibatalkan oleh Sistem kerana sifar hari; {{ data.pending_primary_year_changes ?? 0 }} bertukar tahun akaun utama). Jika sesi berubah, laluan kelulusan dikira semula dari peringkat pertama yang diperlukan; keputusan sokongan terdahulu kekal dalam sejarah. {{ data.approved_refund_count ?? 0 }} permohonan diluluskan: refund {{ (data.approved_refund_units??0)/2 }} hari, lebihan Tabung lupus {{ (data.approved_burn_units??0)/2 }} hari. {{ data.commitment_reduction_count ?? 0 }} komitmen dikurangkan ({{ (data.commitment_reduction_units??0)/2 }} hari, tanpa refund ledger). {{ data.review_count ?? 0 }} kes semakan HR akan direkodkan tanpa transaksi baki automatik. {{ data.draft_recalculation_count ?? 0 }} draf akan menggunakan kalendar baharu semasa dihantar semula. {{ data.deadline_reconciliation_count ?? 0 }} deadline pembetulan akan dikira semula tanpa dipendekkan. Lihat tab Kes rekonsiliasi selepas pengaktifan.</p>
             </form>
         </template>
     </section>

@@ -27,9 +27,9 @@ const usage = computed(()=>rows.value.find(row=>row.id===selected.value)?.usage_
 const usageRows = computed(()=> (usage.value?.slots??[]).slice((usagePage.value-1)*10, usagePage.value*10));
 const historyRows = computed(()=> (usage.value?.history??[]).slice((historyPage.value-1)*10, historyPage.value*10));
 const findings:Record<string,string> = {USED:'Digunakan',NOT_USED:'Tidak digunakan',UNCONFIRMED:'Belum dapat disahkan'};
-const kinds:Record<string,string> = {APPROVED_REVIEW:'Semakan AL diluluskan',APPROVED_INCREASE:'Penambahan sesi AL',CANCELLATION_PENDING:'Pembatalan belum muktamad',EL_REVIEW:'Semakan EL',DRAFT_RECALC:'Draf dikira semula'};
+const kinds:Record<string,string> = {COMMITMENT_REDUCED:'Pengurangan komitmen',APPROVED_REVIEW:'Semakan AL diluluskan',APPROVED_INCREASE:'Penambahan sesi AL',CANCELLATION_PENDING:'Pembatalan belum muktamad',EL_REVIEW:'Semakan EL',DRAFT_RECALC:'Draf dikira semula'};
 const states:Record<string,string> = {OPEN:'Perlu tindakan',REFERRED:'Dirujuk',USAGE_RECORDED:'Dapatan direkod · belum selesai',CLOSED:'Selesai',INFORMATIONAL:'Makluman'};
-const actions:Record<string,string> = {REFER:'Rekod rujukan tindakan',VERIFY_USAGE:'Pengesahan penggunaan sebenar',RESOLVE_USAGE:'Selesaikan rekonsiliasi penggunaan',CLOSE_TERMINAL:'Tutup selepas permohonan terminal',RETAIN_ORIGINAL:'Kekalkan kelulusan asal tanpa debit'};
+const actions:Record<string,string> = {REFER:'Rekod rujukan tindakan',VERIFY_USAGE:'Pengesahan penggunaan sebenar',RESOLVE_USAGE:'Selesaikan rekonsiliasi penggunaan',RESOLVE_COMMITMENT:'Komitmen dikurangkan tanpa refund ledger',CLOSE_TERMINAL:'Tutup selepas permohonan terminal',RETAIN_ORIGINAL:'Kekalkan kelulusan asal tanpa debit'};
 async function load(next=1) {
     controller?.abort();
     const current=new AbortController(); controller=current; busy.value=true; error.value='';

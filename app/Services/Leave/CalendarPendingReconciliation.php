@@ -16,7 +16,7 @@ class CalendarPendingReconciliation
 
     public function plan(stdClass $draft, array $changedDates): array
     {
-        $empty = ['plans' => [], 'approved_plans' => [], 'review_plans' => [], 'deadline_plans' => [], 'reason' => null];
+        $empty = ['plans' => [], 'approved_plans' => [], 'commitment_plans' => [], 'review_plans' => [], 'deadline_plans' => [], 'reason' => null];
         if ($changedDates === []) {
             return $empty;
         }
@@ -63,6 +63,7 @@ class CalendarPendingReconciliation
         $holidays = DB::table('leave_calendar_days')->where('calendar_version_id', $draft->id)->whereNull('cancelled_at')->whereNull('cancelled_by')->pluck('date')->all();
         $plans = [];
         $approved = [];
+        $commitments = [];
         $reviews = [];
         foreach ($rows as $row) {
             $dates = array_values(array_filter($changedDates, fn ($date) => $date >= $row->starts_on && $date <= $row->ends_on));
@@ -85,9 +86,14 @@ class CalendarPendingReconciliation
                     $openReview = DB::table('leave_calendar_review_cases as c')
                         ->where('c.request_id', $row->id)->where('c.kind', '!=', 'DRAFT_RECALC')
                         ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('leave_calendar_review_actions as a')
-                            ->whereColumn('a.case_id', 'c.id')->whereIn('a.action', ['CLOSE_TERMINAL', 'RETAIN_ORIGINAL', 'RESOLVE_USAGE']))->exists();
+                            ->whereColumn('a.case_id', 'c.id')->whereIn('a.action', ['CLOSE_TERMINAL', 'RETAIN_ORIGINAL', 'RESOLVE_USAGE', 'RESOLVE_COMMITMENT']))->exists();
                     if ($openReview) {
                         throw new DomainException('Kes rekonsiliasi terdahulu masih terbuka; semakan HR diperlukan sebelum sebarang refund automatik.');
+                    }
+                    if (DB::table('leave_annual_commitments')->where('reservation_id', $row->reservation_id)->where('status','COMMITTED')->exists()) {
+                        $commitment = app(CalendarCommitmentReconciliation::class)->plan($row, $draft, $changedDates, $holidays);
+                        if ($commitment !== null) $commitments[] = $commitment;
+                        continue;
                     }
                     if ($row->starts_on < $draft->effective_from || $row->ends_on > $draft->effective_to) {
                         throw new DomainException('Julat cuti diluluskan melangkaui versi pindaan.');
@@ -197,7 +203,7 @@ class CalendarPendingReconciliation
         }
         try { $approved=app(CalendarApprovedReconciliation::class)->project($approved); }
         catch (DomainException $e) { return [...$empty,'reason'=>$e->getMessage()]; }
-        return ['plans' => $plans, 'approved_plans' => $approved, 'review_plans' => $reviews, 'deadline_plans' => $deadlinePlans, 'reason' => null];
+        return ['plans' => $plans, 'approved_plans' => $approved, 'commitment_plans' => $commitments, 'review_plans' => $reviews, 'deadline_plans' => $deadlinePlans, 'reason' => null];
     }
 
     public function apply(int $versionId, int $actorId, array $plans, array $elEvidence = []): void

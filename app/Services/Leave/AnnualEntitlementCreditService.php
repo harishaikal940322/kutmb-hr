@@ -265,7 +265,10 @@ class AnnualEntitlementCreditService
             // Convert every still-approved pre-credit commitment in the same transaction.
             $commitments = DB::table('leave_annual_commitments')->where('annual_account_id', $annual->id)
                 ->where('status', 'COMMITTED')->orderBy('id')->lockForUpdate()->get();
-            if ((int) $commitments->sum('units') > (int) $confirmation->confirmed_half_day_units) {
+            $effectiveCommitments = $commitments->mapWithKeys(fn ($commitment) => [
+                (int) $commitment->id => app(CalendarCommitmentEvidence::class)->effectiveUnits($commitment),
+            ]);
+            if ((int) $effectiveCommitments->sum() > (int) $confirmation->confirmed_half_day_units) {
                 throw new DomainException('Approved commitments exceed confirmed entitlement.');
             }
             foreach ($commitments as $commitment) {
@@ -280,9 +283,11 @@ class AnnualEntitlementCreditService
                     || (int) $approval->employee_id !== (int) $employee->id) {
                     throw new DomainException('Approved commitment history is inconsistent.');
                 }
+                $effectiveUnits = (int) $effectiveCommitments->get($commitment->id);
+                if ($effectiveUnits < 1) throw new DomainException('Komitmen efektif sifar mesti dibatalkan sebelum kredit.');
                 $usageId = DB::table('leave_ledger_entries')->insertGetId([
                     'annual_account_id' => $annual->id, 'balance_operation_id' => $approval->id,
-                    'signed_half_day_units' => -(int) $commitment->units, 'kind' => 'approved_leave_use',
+                    'signed_half_day_units' => -$effectiveUnits, 'kind' => 'approved_leave_use',
                     'source_year' => null, 'operation_key' => $approval->operation_key.':commitment',
                     'actor_id' => $commitment->approved_by,
                 ]);

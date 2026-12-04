@@ -25,7 +25,7 @@ class CalendarAmendmentActivation
             $reason = 'Pautan versi asal tidak sepadan.';
         }
 
-        return ['activation_reason' => $reason, 'preview_token' => $reason === null ? $this->fingerprint($draft, $base, [$pending['plans'],$pending['approved_plans'],$pending['review_plans'],$pending['deadline_plans']]) : null,
+        return ['activation_reason' => $reason, 'preview_token' => $reason === null ? $this->fingerprint($draft, $base, [$pending['plans'],$pending['approved_plans'],$pending['commitment_plans'],$pending['review_plans'],$pending['deadline_plans']]) : null,
             'pending_reconciliation_count' => count(array_filter($pending['plans'], fn ($plan) => $plan['old'] !== $plan['new'])),
             'pending_el_requirements' => array_merge([], ...array_column($pending['plans'], 'el_changes')),
             'pending_primary_year_changes' => count(array_filter($pending['plans'], fn ($plan) => $plan['old_primary_year'] !== $plan['primary_year'])),
@@ -36,6 +36,10 @@ class CalendarAmendmentActivation
             'review_count' => count(array_filter($pending['review_plans'], fn ($plan) => $plan['kind'] !== 'DRAFT_RECALC')),
             'draft_recalculation_count' => count(array_filter($pending['review_plans'], fn ($plan) => $plan['kind'] === 'DRAFT_RECALC')),
             'review_cases' => array_map(fn ($plan) => ['key' => $plan['request_key'], 'kind' => $plan['kind'], 'reason' => $plan['reason']], $pending['review_plans']),
+            'commitment_reduction_count' => count($pending['commitment_plans']),
+            'commitment_reduction_units' => array_sum(array_column($pending['commitment_plans'],'reduced_units')),
+            'commitment_reductions' => array_map(fn ($plan) => ['key'=>$plan['request']['request_key'],'year'=>$plan['year'],
+                'before'=>$plan['before_units'],'after'=>$plan['after_units'],'units'=>$plan['reduced_units']],$pending['commitment_plans']),
             'approved_refund_count'=>count($pending['approved_plans']),
             'approved_refund_units'=>array_sum(array_column($pending['approved_plans'],'annual_units'))+array_sum(array_column($pending['approved_plans'],'tabung_units')),
             'approved_burn_units'=>array_sum(array_column($pending['approved_plans'],'burn_units')),
@@ -76,7 +80,7 @@ class CalendarAmendmentActivation
             $baseId = (int) $preview['baseline']['id'];
             $base = DB::table('leave_calendar_versions')->where('id', $baseId)->lockForUpdate()->first();
             abort_if($base === null, 409);
-            if (!hash_equals($token,$this->fingerprint($draft,$base,[$pending['plans'],$pending['approved_plans'],$pending['review_plans'],$pending['deadline_plans']]))) throw ValidationException::withMessages(['preview_token'=>'Sumber preview berubah. Refresh dan sahkan semula.']);
+            if (!hash_equals($token,$this->fingerprint($draft,$base,[$pending['plans'],$pending['approved_plans'],$pending['commitment_plans'],$pending['review_plans'],$pending['deadline_plans']]))) throw ValidationException::withMessages(['preview_token'=>'Sumber preview berubah. Refresh dan sahkan semula.']);
             if (! DB::table('leave_calendar_amendment_lineage')->where('draft_version_id', $draftId)->exists()) {
                 if (! $this->hasLegacyCloneEvidence($draftId, $baseId)) {
                     throw ValidationException::withMessages(['preview_token' => 'Bukti salinan versi asal tidak tersedia.']);
@@ -100,6 +104,7 @@ class CalendarAmendmentActivation
                 throw ValidationException::withMessages(['preview_token' => 'Kalendar baharu tidak dapat disahkan secara unik.']);
             }
             app(CalendarApprovedReconciliation::class)->apply($draftId,$actorId,$pending['approved_plans']);
+            app(CalendarCommitmentReconciliation::class)->apply($draft, $actorId, [...$preview['added'], ...$preview['removed']], $pending['commitment_plans']);
             app(CalendarPendingReconciliation::class)->apply($draftId, $actorId, $pending['plans'], $elEvidence);
             app(CalendarReviewReconciliation::class)->apply($draftId, $actorId, $pending['review_plans']);
             app(CalendarCorrectionDeadlineReconciliation::class)->apply($draft, $actorId, [...$preview['added'], ...$preview['removed']], $pending['deadline_plans']);

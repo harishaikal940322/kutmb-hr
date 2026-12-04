@@ -101,7 +101,7 @@ class CalendarReviewReconciliation
             $actions = DB::table('leave_calendar_review_actions')->where('case_id', $r->id)->orderBy('id')
                 ->get(['id', 'action', 'reference', 'note', 'created_at']);
             $latest = $actions->last();
-            $closed = $latest !== null && in_array($latest->action, ['CLOSE_TERMINAL', 'RETAIN_ORIGINAL', 'RESOLVE_USAGE'], true);
+            $closed = $latest !== null && in_array($latest->action, ['CLOSE_TERMINAL', 'RETAIN_ORIGINAL', 'RESOLVE_USAGE', 'RESOLVE_COMMITMENT'], true);
             $canAct = $r->kind !== 'DRAFT_RECALC' && ! $closed && (int) $r->requester_user_id !== $actor;
             $usage = $canReviewUsage ? app(CalendarActualUsageReview::class)->view($snapshot, $r, $canAct, $actions) : null;
             $refund = null;
@@ -191,7 +191,7 @@ class CalendarReviewReconciliation
                 }
                 return;
             }
-            if (DB::table('leave_calendar_review_actions')->where('case_id', $caseId)->whereIn('action', ['CLOSE_TERMINAL', 'RETAIN_ORIGINAL', 'RESOLVE_USAGE'])->exists()) {
+            if (DB::table('leave_calendar_review_actions')->where('case_id', $caseId)->whereIn('action', ['CLOSE_TERMINAL', 'RETAIN_ORIGINAL', 'RESOLVE_USAGE', 'RESOLVE_COMMITMENT'])->exists()) {
                 throw new DomainException('Kes telah ditutup.');
             }
             $snapshot = json_decode($c->snapshot, true, flags: JSON_THROW_ON_ERROR);

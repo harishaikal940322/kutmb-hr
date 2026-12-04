@@ -34,7 +34,7 @@ class CalendarUsageRefundService
             || ! DB::table('leave_calendar_supersessions')->where('replacement_version_id', $version)->exists()
             || DB::table('leave_calendar_review_cases as c')->where('c.request_id', $requestId)->where('c.id', '!=', $caseId)
                 ->where('c.kind', '!=', 'DRAFT_RECALC')->whereNotExists(fn ($q) => $q->selectRaw('1')->from('leave_calendar_review_actions as a')
-                    ->whereColumn('a.case_id','c.id')->whereIn('a.action',['CLOSE_TERMINAL','RETAIN_ORIGINAL','RESOLVE_USAGE']))->exists()
+                    ->whereColumn('a.case_id','c.id')->whereIn('a.action',['CLOSE_TERMINAL','RETAIN_ORIGINAL','RESOLVE_USAGE','RESOLVE_COMMITMENT']))->exists()
             || DB::table('leave_request_partial_cancellations')->where('request_id',$requestId)->whereIn('status',['REQUESTED','HR_VERIFIED','CONFIRMED'])->exists()
             || ExitPositiveSettlementService::hasLivePayment((int) $snapshot['employee_id'])
             || DB::table('leave_exit_settlements')->where('employee_id',$snapshot['employee_id'])->exists()) {
