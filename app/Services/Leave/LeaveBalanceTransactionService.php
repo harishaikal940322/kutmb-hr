@@ -727,8 +727,11 @@ class LeaveBalanceTransactionService
      * Verify the immutable calendar evidence before cancelling a remaining future AL
      * reservation. Original allocation/debit totals are never rewritten.
      */
-    private function verifiedCalendarCancellationEvidence(object $reservation, object $revision, Collection $allocations, ?int $currentPartialId = null): array
+    /** Internal read-only proof check. Callers authorize and lock the employee/request/accounts first. */
+    public function verifiedCalendarCancellationEvidence(object $reservation, object $revision, Collection $allocations, ?int $currentPartialId = null, bool $afterEnd = false): array
     {
+        $this->assertLocal();
+        if (DB::transactionLevel() < 1) throw new DomainException('Semakan sumber memerlukan transaksi.');
         $result = ['annual' => [], 'tabung' => [], 'debits' => [], 'allocation_ids' => [], 'unposted_annual' => []];
         $cases = DB::table('leave_calendar_approved_refunds')->where('reservation_id', $reservation->id)->lockForUpdate()->get();
         $commitment = DB::table('leave_annual_commitments')->where('reservation_id', $reservation->id)->lockForUpdate()->first();
@@ -766,10 +769,17 @@ class LeaveBalanceTransactionService
         $mixed = $commitment !== null && (int)$reservation->tabung_units === 0
             && $allocations->every(fn($a)=>(int)$a->leave_year===$year
                 || ((int)$a->leave_year===$year+1 && (int)$a->annual_account_id===(int)$commitment->annual_account_id));
-        if ((int) $reservation->leave_year !== $year || $allocations->count() !== (int) $reservation->requested_units
+        $historicalMixed = $afterEnd && $commitment !== null && $commitmentProof['units'] > 0
+            && in_array($commitment->status, ['SETTLED','CANCELLED'], true)
+            && (int)$reservation->tabung_units === 0
+            && $allocations->every(fn($a)=>$a->allocation_bucket==='ANNUAL'
+                && in_array((int)$a->leave_year, [(int)$reservation->leave_year, (int)$reservation->leave_year+1], true)
+                && (int)$a->leave_year <= $year);
+        if ((!$historicalMixed && ((int) $reservation->leave_year !== $year
             || (!$mixed && $allocations->contains(fn ($a) => (int) $a->leave_year !== $year))
             || DB::table('leave_annual_year_closes')->where('annual_account_id', $reservation->annual_account_id)->exists()
-            || ($commitment !== null && !$mixed)
+            || ($commitment !== null && !$mixed)))
+            || $allocations->count() !== (int) $reservation->requested_units
             || DB::table('leave_request_partial_cancellations')->where('request_id', $revision->request_id)
                 ->whereIn('status', ['REQUESTED', 'HR_VERIFIED', 'CONFIRMED'])
                 ->when($currentPartialId !== null, fn ($query) => $query->where('id', '<>', $currentPartialId))->exists()) {
@@ -801,7 +811,7 @@ class LeaveBalanceTransactionService
                 if($f!==null||$slot===null||$slot->status!=='RELEASED'||!in_array((int)$slot->id,$commitmentProof['slot_ids'],true))throw new DomainException('Sesi komitmen tidak boleh mempunyai refund debit.');
                 continue;
             }
-            if ($mixed && $f!==null && (int)$allocation->annual_account_id===(int)$commitment->annual_account_id)throw new DomainException('Komitmen belum diposting tidak mempunyai debit asal.');
+            if (($mixed || $historicalMixed) && $f!==null && (int)$allocation->annual_account_id===(int)$commitment->annual_account_id)throw new DomainException('Refund sesi komitmen yang telah diposting selepas pengurangan memerlukan bukti tambahan.');
             if ($slot === null || (int) $slot->employee_id !== (int) $reservation->employee_id
                 || ($f === null && $slot->status !== 'COMMITTED')
                 || ($f !== null && ($slot->status !== 'RELEASED' || (int) $f->slot_id !== (int) $slot->id))) {
@@ -928,7 +938,11 @@ class LeaveBalanceTransactionService
             if ($operation['replay']) {
                 return [...$this->reservationResult((int) $operation['event']->reservation_id), 'refunded_units' => $unusedUnits];
             }
-            $calendar = $this->verifiedCalendarCancellationEvidence($reservation, $requestRevision, $allocations, $partialCancellationId);
+            $calendar = $this->verifiedCalendarCancellationEvidence($reservation, $requestRevision, $allocations, $partialCancellationId, $partialCancellation->case_kind === 'AFTER_END');
+            if ($partialCancellation->case_kind === 'AFTER_END'
+                && DB::table('leave_annual_commitments')->where('reservation_id',$reservationId)->where('status','COMMITTED')->exists()) {
+                throw new DomainException('Selesaikan kredit tahunan sebelum pelarasan khas komitmen.');
+            }
             $unusedUnitsByAccount = [];
             $unusedTabungBySource = [];
             $originalTabungBySource = $this->tabungUnitsBySource($reservation, $allocations);
