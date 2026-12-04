@@ -104,6 +104,15 @@ class CalendarReviewReconciliation
             $closed = $latest !== null && in_array($latest->action, ['CLOSE_TERMINAL', 'RETAIN_ORIGINAL'], true);
             $canAct = $r->kind !== 'DRAFT_RECALC' && ! $closed && (int) $r->requester_user_id !== $actor;
             $usage = $canReviewUsage ? app(CalendarActualUsageReview::class)->view($snapshot, $r, $canAct, $actions) : null;
+            // Keep the action trace visible to calendar reviewers without exposing HR attendance evidence.
+            if (! $canReviewUsage) {
+                foreach ($actions as $action) {
+                    if ($action->action === 'VERIFY_USAGE') {
+                        $action->reference = 'Akses semakan kehadiran diperlukan';
+                        $action->note = 'Dapatan penggunaan sebenar direkodkan oleh HR.';
+                    }
+                }
+            }
             return ['id' => (int) $r->id, 'key' => $r->request_key, 'kind' => $r->kind, 'reason' => $r->reason,
                 'usage_review' => $usage,
                 'status' => $r->kind === 'DRAFT_RECALC' ? 'INFORMATIONAL' : ($closed ? 'CLOSED' : ($latest?->action === 'VERIFY_USAGE' ? 'USAGE_RECORDED' : ($latest ? 'REFERRED' : 'OPEN'))),
@@ -173,12 +182,11 @@ class CalendarReviewReconciliation
             if ($data['action'] === 'VERIFY_USAGE') {
                 app(CalendarActualUsageReview::class)->persist($actionId, $usageRows);
                 // Notify without exposing confidential attendance details. One notice per case.
-                DB::table('leave_calendar_review_notices')->insertOrIgnore([
-                    'case_id' => $caseId, 'recipient_id' => $r->requester_user_id, 'event' => 'CALENDAR_USAGE_RECORDED',
-                    'request_reference' => $r->request_key,
-                    'message' => 'HR telah merekod dapatan penggunaan sebenar untuk pindaan kalendar. Kes masih terbuka; tiada pelarasan baki diposting melalui tindakan ini.',
-                    'created_at' => now('Asia/Kuala_Lumpur')->format('Y-m-d H:i:s'),
-                ]);
+                if (! DB::table('leave_calendar_review_notices')->where('case_id', $caseId)
+                    ->where('recipient_id', $r->requester_user_id)->where('event', 'CALENDAR_USAGE_RECORDED')->exists()) {
+                    $this->notice($caseId, (int) $r->requester_user_id, 'CALENDAR_USAGE_RECORDED', $r->request_key,
+                        'HR telah merekod dapatan penggunaan sebenar untuk pindaan kalendar. Kes masih terbuka; tiada pelarasan baki diposting melalui tindakan ini.');
+                }
             } elseif ($data['action'] !== 'REFER') {
                 $this->notice($caseId, (int) $r->requester_user_id, 'CALENDAR_REVIEW_CLOSED', $r->request_key,
                     $data['action'] === 'RETAIN_ORIGINAL' ? 'HR mengekalkan kelulusan asal tanpa debit tambahan.' : 'Kes kalendar ditutup berdasarkan keputusan permohonan yang telah dimuktamadkan.');
