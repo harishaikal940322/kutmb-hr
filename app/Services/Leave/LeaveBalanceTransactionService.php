@@ -585,7 +585,7 @@ class LeaveBalanceTransactionService
             $calendar = $this->verifiedCalendarCancellationEvidence($reservation, $requestRevision, $allocations);
             $refundSources = $this->tabungUnitsBySource($reservation, $allocations);
             $tabungRefundUnits = (int) $reservation->tabung_units - array_sum($calendar['tabung']);
-            $remainingUnits = (int) $reservation->requested_units - array_sum($calendar['annual']) - array_sum($calendar['tabung']);
+            $remainingUnits = (int) $reservation->requested_units - array_sum($calendar['annual']) - array_sum($calendar['tabung']) - array_sum($calendar['unposted_annual']);
             if ($remainingUnits < 1) {
                 throw new DomainException('This cancellation has no source units to restore.');
             }
@@ -623,6 +623,25 @@ class LeaveBalanceTransactionService
                     'status' => 'CANCELLED', 'cancel_operation_id' => $operation['id'], 'resolved_at' => now(),
                 ]);
                 unset($postedUnitsByAccount[$accountId]);
+            } elseif ($commitment !== null && isset($calendar['unposted_annual'][(int) $commitment->annual_account_id])) {
+                $accountId = (int) $commitment->annual_account_id;
+                $effective = (int) $commitment->units - $calendar['unposted_annual'][$accountId];
+                if (($postedUnitsByAccount[$accountId] ?? 0) !== (int) $commitment->units
+                    || (int) $commitment->approval_operation_id !== (int) $committedEvent->balance_operation_id) {
+                    throw new DomainException('Komitmen asal tidak sepadan dengan kelulusan.');
+                }
+                if ($commitment->status === 'SETTLED' && $effective > 0) {
+                    $postedUnitsByAccount[$accountId] = $effective;
+                    if (! DB::table('leave_ledger_entries')->where('id', $commitment->settled_ledger_entry_id)
+                        ->where('annual_account_id', $accountId)->where('balance_operation_id', $committedEvent->balance_operation_id)
+                        ->where('signed_half_day_units', -$effective)->exists()) {
+                        throw new DomainException('Debit komitmen efektif tidak sepadan.');
+                    }
+                } elseif ($commitment->status === 'CANCELLED' && $effective === 0) {
+                    unset($postedUnitsByAccount[$accountId]);
+                } else {
+                    throw new DomainException('Status komitmen dikurangkan tidak sepadan.');
+                }
             }
             $usageEntries = DB::table('leave_ledger_entries')->where('balance_operation_id', $committedEvent->balance_operation_id)
                 ->where('kind', 'approved_leave_use')->lockForUpdate()->get();
@@ -710,8 +729,35 @@ class LeaveBalanceTransactionService
      */
     private function verifiedCalendarCancellationEvidence(object $reservation, object $revision, Collection $allocations, ?int $currentPartialId = null): array
     {
-        $result = ['annual' => [], 'tabung' => [], 'debits' => [], 'allocation_ids' => []];
+        $result = ['annual' => [], 'tabung' => [], 'debits' => [], 'allocation_ids' => [], 'unposted_annual' => []];
         $cases = DB::table('leave_calendar_approved_refunds')->where('reservation_id', $reservation->id)->lockForUpdate()->get();
+        $commitment = DB::table('leave_annual_commitments')->where('reservation_id', $reservation->id)->lockForUpdate()->first();
+        if ($commitment !== null) {
+            $proof = app(CalendarCommitmentEvidence::class)->inspect($commitment);
+            if ($proof['units'] > 0) {
+                if ($cases->isNotEmpty() || $allocations->count() !== (int) $reservation->requested_units
+                    || (int) $reservation->tabung_units !== 0
+                    || DB::table('leave_request_partial_cancellations')->where('request_id', $revision->request_id)
+                        ->whereIn('status', ['REQUESTED', 'HR_VERIFIED', 'CONFIRMED'])
+                        ->when($currentPartialId !== null, fn ($q) => $q->where('id', '<>', $currentPartialId))->exists()) {
+                    throw new DomainException('Bukti komitmen dan kes pembatalan bersaing memerlukan rekonsiliasi HR.');
+                }
+                $slots = DB::table('leave_active_slots')->where('reservation_id', $reservation->id)->lockForUpdate()->get();
+                $byDate = $slots->keyBy(fn ($slot) => $slot->leave_date.':'.$slot->session_code);
+                if ($slots->count() !== $allocations->count()) throw new DomainException('Pemetaan sesi komitmen tidak lengkap.');
+                foreach ($allocations as $allocation) {
+                    $slot = $byDate->get($allocation->leave_date.':'.$allocation->session_code);
+                    $removed = in_array((int) $allocation->id, $proof['allocation_ids'], true);
+                    if ($slot === null || (int) $slot->employee_id !== (int) $reservation->employee_id
+                        || ($removed ? ($slot->status !== 'RELEASED' || ! in_array((int) $slot->id, $proof['slot_ids'], true)) : $slot->status !== 'COMMITTED')) {
+                        throw new DomainException('Sesi efektif komitmen tidak sepadan.');
+                    }
+                }
+                $result['unposted_annual'][(int) $commitment->annual_account_id] = $proof['units'];
+                $result['allocation_ids'] = $proof['allocation_ids'];
+                return $result;
+            }
+        }
         if ($cases->isEmpty()) {
             return $result;
         }
@@ -937,13 +983,14 @@ class LeaveBalanceTransactionService
                     || (int) $commitment->approval_operation_id !== (int) $committedEvent->balance_operation_id) {
                     throw new DomainException('Komitmen tidak sepadan dengan sumber sesi asal.');
                 }
+                $effectiveCommitment = (int) $commitment->units - ($calendar['unposted_annual'][$accountId] ?? 0);
                 if ($commitment->status === 'COMMITTED') {
                     $refund = $unusedUnitsByAccount[$accountId] ?? 0;
                     if ($usageEntries->contains(fn ($entry): bool => (int) $entry->annual_account_id === $accountId)
                         || DB::table('leave_ledger_entries')->where('annual_account_id', $accountId)->where('kind', 'annual_entitlement_credit')->exists()) {
                         throw new DomainException('Komitmen belum dipos mempunyai rekod debit atau kredit yang tidak konsisten.');
                     }
-                    if ($refund !== 0 && $refund !== (int) $commitment->units) {
+                    if ($effectiveCommitment < 1 || ($refund !== 0 && $refund !== $effectiveCommitment)) {
                         throw new DomainException('Sebahagian komitmen belum dipos masih digunakan. Kredit tahun tersebut dan selesaikan komitmen dahulu, kemudian sahkan semula.');
                     }
                     if ($refund > 0) {
@@ -954,10 +1001,14 @@ class LeaveBalanceTransactionService
                     }
                     unset($postedUnitsByAccount[$accountId], $unusedUnitsByAccount[$accountId]);
                 } elseif ($commitment->status === 'SETTLED') {
-                    if (! $usageEntries->contains(fn ($entry): bool => (int) $entry->id === (int) $commitment->settled_ledger_entry_id
-                        && (int) $entry->annual_account_id === $accountId)) {
+                    $postedUnitsByAccount[$accountId] = $effectiveCommitment;
+                    if ($effectiveCommitment < 1 || ! $usageEntries->contains(fn ($entry): bool => (int) $entry->id === (int) $commitment->settled_ledger_entry_id
+                        && (int) $entry->annual_account_id === $accountId && (int) $entry->signed_half_day_units === -$effectiveCommitment)) {
                         throw new DomainException('Debit komitmen yang telah diselesaikan tidak ditemui.');
                     }
+                } elseif ($commitment->status === 'CANCELLED' && $effectiveCommitment === 0
+                    && isset($calendar['unposted_annual'][$accountId]) && ($unusedUnitsByAccount[$accountId] ?? 0) === 0) {
+                    unset($postedUnitsByAccount[$accountId], $unusedUnitsByAccount[$accountId]);
                 } else {
                     throw new DomainException('Komitmen telah dibatalkan sebelum ini.');
                 }

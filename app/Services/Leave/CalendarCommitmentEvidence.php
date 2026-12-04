@@ -48,6 +48,9 @@ class CalendarCommitmentEvidence
         foreach($cases as $case)if(($counts[$case->id]??0)!==(int)$case->reduced_units)throw new DomainException('Jumlah bukti sesi komitmen tidak sepadan.');
         if(count($slots)!==(int)$commitment->units-$running)throw new DomainException('Jumlah pengurangan komitmen tidak sepadan.');
         if($commitment->status==='COMMITTED' && $running<1)throw new DomainException('Komitmen sifar mesti dibatalkan.');
+        if($running===0 && ($commitment->status!=='CANCELLED' || (int)$commitment->cancel_operation_id!==(int)$cases->last()->balance_operation_id)) {
+            throw new DomainException('Penutupan komitmen sifar tidak sepadan dengan pengurangan asal.');
+        }
         return ['units'=>count($slots),'allocation_ids'=>array_map('intval',array_keys($allocations)),'slot_ids'=>array_map('intval',array_keys($slots))];
     }
 

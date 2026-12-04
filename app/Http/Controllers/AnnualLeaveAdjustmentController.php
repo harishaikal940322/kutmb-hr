@@ -97,6 +97,7 @@ class AnnualLeaveAdjustmentController extends Controller
                 ->where('b.leave_year', '<=', (int) now('Asia/Kuala_Lumpur')->format('Y'))->whereColumn('e.user_id', 'q.requester_user_id')
                 ->where('e.user_id', '<>', $actor->id)
                 ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('leave_request_days as d')->whereColumn('d.revision_id', 'r.id')->where('d.leave_date', '>', now('Asia/Kuala_Lumpur')->toDateString()))
+                ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('leave_calendar_commitment_reductions as c')->whereColumn('c.reservation_id','b.id'))
                 ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('leave_request_partial_cancellations as p')->whereColumn('p.request_id', 'q.id')->whereIn('p.status', ['REQUESTED', 'HR_VERIFIED', 'CONFIRMED']))
                 ->where(function ($query): void {
                     $query->whereNotExists(fn ($q) => $q->selectRaw('1')->from('leave_calendar_approved_refunds as c')->whereColumn('c.reservation_id', 'b.id'))

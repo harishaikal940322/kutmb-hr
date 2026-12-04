@@ -852,6 +852,11 @@ class LeaveRequestWorkflowService
             if ($reservation === null || $reservation->status !== 'COMMITTED') {
                 throw new DomainException('The approved leave must have a committed reservation before cancellation.');
             }
+            if (DB::table('leave_calendar_commitment_reductions')->where('reservation_id', $reservation->id)->exists()
+                && (! DB::table('leave_active_slots')->where('reservation_id', $reservation->id)->where('status','COMMITTED')->exists()
+                    || DB::table('leave_request_partial_cancellations')->where('request_id', $requestId)->whereIn('status',['REQUESTED','HR_VERIFIED','CONFIRMED'])->exists())) {
+                throw new DomainException('Tiada sesi komitmen efektif atau kes pembatalan lain wujud.');
+            }
             if (DB::table('leave_calendar_approved_refunds')->where('reservation_id', $reservation->id)->exists()
                 && ((int) $reservation->leave_year !== (int) now('Asia/Kuala_Lumpur')->format('Y')
                     || ! DB::table('leave_active_slots')->where('reservation_id', $reservation->id)->where('status', 'COMMITTED')->exists()
@@ -1117,6 +1122,10 @@ class LeaveRequestWorkflowService
             if (DB::table('leave_request_partial_cancellations')->where('request_id', $requestId)->where('status', 'CONFIRMED')->exists()) {
                 throw new DomainException('Sesi cuti yang telah dipulangkan tidak boleh dipulangkan semula. Rujuk HR untuk pembetulan.');
             }
+            if (DB::table('leave_calendar_commitment_reductions')->where('reservation_id', $reservation->id)->exists()
+                && ($special || ! DB::table('leave_active_slots')->where('reservation_id', $reservation->id)->where('status','COMMITTED')->exists())) {
+                throw new DomainException('Pelarasan khas selepas pengurangan komitmen atau tiada sesi efektif memerlukan semakan HR.');
+            }
             if ((int) $reservation->tabung_units > 0 && (! DB::table('leave_reservation_slot_allocations')->where('reservation_id', $reservation->id)->exists()
                 || (new TabungCapacity)->confirmedCapFor((int) $employee->id, (int) now('Asia/Kuala_Lumpur')->format('Y')) === null)) {
                 throw new DomainException('Pemetaan sumber asal dan kadar penuh Tabung yang disahkan diperlukan.');
@@ -1310,8 +1319,10 @@ class LeaveRequestWorkflowService
                     throw new DomainException('HR hanya boleh mengesahkan selepas sesi kembali bertugas bermula.');
                 }
             }
-            if (DB::table('leave_calendar_approved_refunds')->where('reservation_id', $revision->reservation_id)->exists()) {
-                if ((int) $revision->leave_year !== (int) now('Asia/Kuala_Lumpur')->format('Y')) {
+            $hasCalendarRefund = DB::table('leave_calendar_approved_refunds')->where('reservation_id', $revision->reservation_id)->exists();
+            $hasCommitmentReduction = DB::table('leave_calendar_commitment_reductions')->where('reservation_id', $revision->reservation_id)->exists();
+            if ($hasCalendarRefund || $hasCommitmentReduction) {
+                if ($hasCalendarRefund && (int) $revision->leave_year !== (int) now('Asia/Kuala_Lumpur')->format('Y')) {
                     throw new DomainException('Refund kalendar tahun lama memerlukan rekonsiliasi HR.');
                 }
                 $effective = DB::table('leave_active_slots')->where('reservation_id', $revision->reservation_id)

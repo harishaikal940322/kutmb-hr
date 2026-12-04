@@ -102,9 +102,10 @@ class CalendarImpactPreview
                 ->whereIn('leave_date', $added)->get(['revision_id', 'leave_date', 'session_code'])->groupBy('revision_id');
             $approvedRefunds=collect($assessment['approved_refunds']??[])->keyBy('key');
             $manualReviews = collect($assessment['review_cases'] ?? [])->keyBy('key');
+            $commitmentReductions = collect($assessment['commitment_reductions'] ?? [])->keyBy('key');
             $elRequirements = collect($assessment['pending_el_requirements'] ?? [])->groupBy('request_key');
             $today = now('Asia/Kuala_Lumpur')->toDateString();
-            $rows = $records->map(function ($row) use ($slots, $removed, $added,$approvedRefunds, $manualReviews, $today, $elRequirements): array {
+            $rows = $records->map(function ($row) use ($slots, $removed, $added,$approvedRefunds, $manualReviews, $today, $elRequirements, $commitmentReductions): array {
                 $newHolidaySlots = $slots->get($row->revision_id, collect())->count();
                 $removedWithin = array_values(array_filter($removed, fn ($date) => $date >= $row->starts_on && $date <= $row->ends_on));
                 $action = match (true) {
@@ -152,8 +153,10 @@ class CalendarImpactPreview
                     $proposed = null;
                 }
                 $refund=$approvedRefunds->get($row->request_key);
+                $commitment=$commitmentReductions->get($row->request_key);
+                $priorCommitment = (int) DB::table('leave_calendar_commitment_reductions')->where('revision_id',$row->revision_id)->sum('reduced_units');
                 return [
-                    'approved_refund'=>$refund,
+                    'approved_refund'=>$refund, 'commitment_reduction'=>$commitment,
                     'review_case' => $manualReviews->get($row->request_key),
                     'approved_source_evidence' => $sourceEvidence,
                     'pending_el_review' => $pendingEl,
@@ -166,9 +169,9 @@ class CalendarImpactPreview
                     )),
                     'key' => $row->request_key, 'status' => $row->status, 'type' => $row->leave_type,
                     'start' => $row->starts_on, 'end' => $row->ends_on,
-                    'recorded_units' => $refund['effective_before']??(int) $row->requested_units, 'new_holiday_units' => $newHolidaySlots,
-                    'removed_dates' => $removedWithin, 'action' => $refund!==null?'approved_refund':($attendanceReview?'hr_review':$action),
-                    'proposed_units' => $refund['effective_after']??$proposed,
+                    'recorded_units' => $refund['effective_before']??((int) $row->requested_units - $priorCommitment), 'new_holiday_units' => $newHolidaySlots,
+                    'removed_dates' => $removedWithin, 'action' => $commitment!==null?'reduce_commitment':($refund!==null?'approved_refund':($attendanceReview?'hr_review':$action)),
+                    'proposed_units' => $commitment!==null?((int)$row->requested_units-$priorCommitment-$commitment['units']):($refund['effective_after']??($priorCommitment>0?null:$proposed)),
                     'range_known' => $row->session_mode !== null,
                     'session_mode' => $row->session_mode,
                 ];

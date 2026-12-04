@@ -183,6 +183,8 @@ class AnnualLeaveWorkflowController extends Controller
             $deadlineAmendments = $page === $history ? DB::table('leave_correction_deadline_amendments')
                 ->whereIn('deadline_id', $correctionDeadlines->flatten(1)->pluck('deadline_id'))
                 ->orderBy('id')->get(['deadline_id', 'old_due_at', 'new_due_at', 'new_reminder_on', 'created_at'])->groupBy('deadline_id') : collect();
+            $commitmentReductions = DB::table('leave_calendar_commitment_reductions')->whereIn('request_id',$ids)
+                ->groupBy('request_id')->selectRaw('request_id, SUM(reduced_units) AS units')->pluck('units','request_id');
             $calendarRefunds = DB::table('leave_calendar_approved_refunds')->whereIn('request_id',$ids)->groupBy('request_id')->selectRaw('request_id, SUM(annual_units + tabung_units) AS units, SUM(burn_units) AS burned')->get()->keyBy('request_id');
             $partialStates = $page === $history
                 ? DB::table('leave_request_partial_cancellations')->whereIn('request_id', $ids)
@@ -190,11 +192,13 @@ class AnnualLeaveWorkflowController extends Controller
                 : collect();
             $zeroCancelled = DB::table('leave_calendar_pending_cases')->whereIn('request_id', $ids)
                 ->where('new_units', 0)->pluck('request_id')->map(fn ($id) => (int) $id)->all();
-            $page->through(static function ($row) use ($actions, $cancellationActions, $partialStates, $correctionDeadlines, $deadlineAmendments, $calendarRefunds, $zeroCancelled, $page, $history, $inbox, $today): array {
+            $page->through(static function ($row) use ($actions, $cancellationActions, $partialStates, $correctionDeadlines, $deadlineAmendments, $calendarRefunds, $commitmentReductions, $zeroCancelled, $page, $history, $inbox, $today): array {
                 $ownFutureAnnual = $page === $history && $row->leave_type === 'AL' && $row->starts_on > $today;
                 $partialStatus = $partialStates->get($row->id);
                 $calendarRefund=$calendarRefunds->get($row->id);
                 $calendarUnits=(int)($calendarRefund->units??0);
+                $commitmentUnits=(int)($commitmentReductions->get($row->id)??0);
+                $hasEffectiveUnits = (int) $row->requested_units > $calendarUnits + $commitmentUnits;
                  $requestActions = $actions->get($row->id, collect());
                 $returnedForCorrection = $requestActions->contains(fn ($action): bool => (int) $action->action_revision === (int) $row->current_revision
                     && $action->action_code === 'RETURN_FOR_CORRECTION');
@@ -218,19 +222,21 @@ class AnnualLeaveWorkflowController extends Controller
                     'can_view_team_overlap' => $page === $inbox && ($row->approval_stage ?? null) === 'UNIT_MANAGER_SUPPORT',
                     'partial_status' => $partialStatus,
                     'calendar_refunded_units'=>$calendarUnits,
+                    'calendar_commitment_reduced_units'=>$commitmentUnits,
                     'calendar_zero_cancelled' => $row->status === 'CANCELLED' && in_array((int) $row->id, $zeroCancelled, true),
                     'calendar_burned_units'=>(int)($calendarRefund->burned??0),
                     'can_return_for_correction' => $page !== $history && $row->leave_type === 'AL'
                         && $row->starts_on !== null && $row->starts_on > $today && $row->current_step_order !== null,
                     'can_resubmit' => $page === $history && $row->leave_type === 'AL' && $row->status === 'DRAFT'
                         && $returnedForCorrection && $row->session_mode !== 'UNSUPPORTED',
-                    'can_request_partial' => $page === $history && $row->leave_type === 'AL' && $row->status === 'APPROVED'
+                    'can_request_partial' => $page === $history && $row->leave_type === 'AL' && $row->status === 'APPROVED' && $hasEffectiveUnits
                         && $row->starts_on !== null && $row->starts_on <= $today && $row->ends_on >= $today
                         && ($calendarUnits === 0 || ($calendarUnits < (int) $row->requested_units
                             && substr($row->starts_on, 0, 4) === substr($today, 0, 4)))
                         && ! in_array($partialStatus, ['REQUESTED', 'HR_VERIFIED', 'CONFIRMED'], true),
                     'can_withdraw' => $ownFutureAnnual && $row->current_step_order !== null,
-                    'can_request_cancellation' => $ownFutureAnnual && $row->status === 'APPROVED'
+                    'can_request_cancellation' => $ownFutureAnnual && $row->status === 'APPROVED' && $hasEffectiveUnits
+                        && ($commitmentUnits === 0 || ! in_array($partialStatus,['REQUESTED','HR_VERIFIED','CONFIRMED'],true))
                         && ($calendarUnits === 0 || ($calendarUnits < (int) $row->requested_units
                             && ! in_array($partialStatus, ['REQUESTED', 'HR_VERIFIED', 'CONFIRMED'], true))),
                 ];

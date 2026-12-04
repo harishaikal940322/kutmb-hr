@@ -8,6 +8,7 @@ type Impact = {
     recorded_units: number; new_holiday_units: number; removed_dates: string[]; action: string;
     range_known: boolean; session_mode: string | null; proposed_units: number | null;
     review_case?: { kind:string; reason:string } | null;
+    commitment_reduction?: {year:number;before:number;after:number;units:number}|null;
     approved_refund?: {annual_units:number;tabung_units:number;burn_units:number;effective_before:number;effective_after:number}|null;
     pending_el_confirmation_required?: boolean; pending_el_review?: boolean; attendance_review_required?: boolean; existing_attendance_review?: boolean;
     cross_year?: boolean; affected_recorded_hold_units?: number|null;
@@ -48,6 +49,7 @@ function activate() {
 }
 const actionLabels: Record<string, string> = {
     approved_refund: 'Refund sumber asal selepas pengesahan HR',
+    reduce_commitment: 'Kurangkan komitmen belum diposting',
     history: 'Kekalkan sejarah', defer: 'Tunggu pembatalan', hr_review: 'Semakan HR',
     recalculate_draft: 'Kira semula semasa pindaan', recalculate_pending: 'Kira semula tempahan & hierarki',
 };
@@ -130,6 +132,7 @@ onUnmounted(() => controller?.abort());
                                     <p v-else-if="row.attendance_review_required" class="mt-1 text-xs text-muted-foreground">Semakan penggunaan sebenar diperlukan; jumlah cadangan tidak boleh dianggap sebagai refund. {{ row.existing_attendance_review ? 'Rekod semakan kehadiran sedia ada turut perlu diperiksa.' : '' }}</p>
                                     <p v-if="row.cross_year" class="mt-1 text-xs text-muted-foreground">Merentas tahun: sahkan akaun mengikut tahun sesi dan sumber asal sebelum pelarasan.</p>
                                     <p v-if="row.review_case" class="mt-1 text-xs text-muted-foreground">{{ row.review_case.reason }}</p>
+                                    <p v-if="row.commitment_reduction" class="mt-1 text-xs text-muted-foreground">AL {{row.commitment_reduction.year}}: {{row.commitment_reduction.before/2}} → {{row.commitment_reduction.after/2}} hari komitmen. Tiada refund ledger.</p>
                                     <p v-if="row.approved_refund" class="mt-1 text-xs text-muted-foreground">AL {{ row.approved_refund.annual_units/2 }} hari · Tabung {{ row.approved_refund.tabung_units/2 }} hari · Lebihan lupus {{ row.approved_refund.burn_units/2 }} hari</p>
                                     <details v-if="row.approved_source_evidence?.length" class="mt-2 text-xs">
                                         <summary class="cursor-pointer font-medium text-primary">Sesi dan sumber asal terjejas</summary>
