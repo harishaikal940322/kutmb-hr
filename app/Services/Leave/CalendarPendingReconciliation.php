@@ -9,7 +9,7 @@ use DomainException;
 use Illuminate\Support\Facades\DB;
 use stdClass;
 
-/** First-stage, future, current-year AL only. All replacements are atomic with calendar activation. */
+/** Future current-year pending AL, including completed support steps. All replacements are atomic. */
 class CalendarPendingReconciliation
 {
     private const PENDING = ['WAITING_UNIT_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_FINAL', 'WAITING_SECRETARY_FINAL'];
@@ -80,14 +80,18 @@ class CalendarPendingReconciliation
                 continue;
             }
             if ($row->leave_type !== 'AL' || ! in_array($row->status, self::PENDING, true)
-                || (int) $row->current_step_order !== 1 || (bool) $row->attendance_review_required
+                || (int) $row->current_step_order < 1 || (bool) $row->attendance_review_required
                 || $row->starts_on <= $today || $row->starts_on < $draft->effective_from || $row->ends_on > $draft->effective_to
-                || substr($row->starts_on, 0, 4) !== $year || substr($row->ends_on, 0, 4) !== $year
-                || DB::table('leave_workflow_actions')->where('revision_id', $row->revision_id)->exists()) {
-                return [...$empty, 'reason' => 'Permohonan melibatkan kelulusan terdahulu, penggunaan sebenar, EL atau julat luar skop. Semakan HR diperlukan.'];
+                || substr($row->starts_on, 0, 4) !== $year || substr($row->ends_on, 0, 4) !== $year) {
+                return [...$empty, 'reason' => 'Permohonan melibatkan penggunaan sebenar, EL, status atau julat luar skop. Semakan HR diperlukan.'];
             }
             if ((int) $row->requester_user_id === (int) auth()->id()) {
                 return [...$empty, 'reason' => 'Pindaan tidak boleh merekonsiliasi permohonan sendiri.'];
+            }
+            try {
+                $supportHistory = self::supportHistory((int) $row->revision_id, (int) $row->current_step_order, $row->status);
+            } catch (DomainException $e) {
+                return [...$empty, 'reason' => $row->request_key.': '.$e->getMessage()];
             }
             $reservation = DB::table('leave_reservations')->where('id', $row->reservation_id)->where('status', 'ACTIVE')->first();
             if ($reservation === null || (int) $reservation->employee_id !== (int) $row->employee_id
@@ -117,7 +121,7 @@ class CalendarPendingReconciliation
                 return [...$empty, 'reason' => 'Pindaan menghasilkan sifar sesi atau rekod asal tidak lengkap. Semakan HR diperlukan.'];
             }
             $plans[] = ['request' => (array) $row, 'annual_id' => (int) $reservation->annual_account_id,
-                'tabung_id' => (int) $reservation->tabung_account_id, 'old' => $old, 'new' => $new];
+                'tabung_id' => (int) $reservation->tabung_account_id, 'old' => $old, 'new' => $new, 'support_history' => $supportHistory];
         }
         try { $approved=app(CalendarApprovedReconciliation::class)->project($approved); }
         catch (DomainException $e) { return [...$empty,'reason'=>$e->getMessage()]; }
@@ -138,8 +142,8 @@ class CalendarPendingReconciliation
             DB::table('employees')->where('id', $r['employee_id'])->lockForUpdate()->first();
             $request = DB::table('leave_requests')->where('id', $r['id'])->lockForUpdate()->first();
             if ($request === null || $request->status !== $r['status'] || (int) $request->current_revision !== (int) $r['revision']
-                || (int) $request->current_step_order !== 1 || (bool) $request->attendance_review_required
-                || DB::table('leave_workflow_actions')->where('revision_id', $r['revision_id'])->exists()) {
+                || (int) $request->current_step_order !== (int) $r['current_step_order'] || (bool) $request->attendance_review_required
+                || self::supportHistory((int) $r['revision_id'], (int) $request->current_step_order, $request->status) !== $plan['support_history']) {
                 throw new DomainException('Permohonan berubah semasa rekonsiliasi. Muat semula pratonton.');
             }
             $route = app(LeaveApprovalAssignmentResolver::class)->resolveForEmployee((int) $r['requester_user_id'], (int) $r['employee_id'], count($plan['new']), $plan['new']);
@@ -179,10 +183,15 @@ class CalendarPendingReconciliation
                 'Jumlah cuti anda dikira semula daripada '.(count($plan['old']) / 2).' kepada '.(count($plan['new']) / 2).' hari selepas pindaan kalendar. Semak Permohonan Saya.');
             $this->notify($caseId, (int) $route[0]['assignee_user_id'], 'CALENDAR_ACTION_REQUIRED', $r['request_key'],
                 'Permohonan cuti telah dikira semula selepas pindaan kalendar. Semak tindakan dalam Sokongan & Kelulusan.');
-            $oldAssignee = DB::table('leave_effective_approval_steps')->where('revision_id', $r['revision_id'])->where('step_order', 1)->value('assignee_user_id');
-            if ($oldAssignee !== null && (int) $oldAssignee !== (int) $route[0]['assignee_user_id']) {
-                $this->notify($caseId, (int) $oldAssignee, 'CALENDAR_ACTION_REASSIGNED', $r['request_key'],
-                    'Tindakan bagi versi terdahulu tidak lagi diperlukan selepas pindaan kalendar.');
+            $previousRecipients = DB::table('leave_effective_approval_steps')->where('revision_id', $r['revision_id'])
+                ->where('step_order', '<=', $r['current_step_order'])->pluck('assignee_user_id')->map(fn ($id) => (int) $id)
+                ->merge(array_column($plan['support_history'], 'actor_id'))->unique();
+            foreach ($previousRecipients as $previousRecipient) {
+                if ((int) $previousRecipient !== (int) $route[0]['assignee_user_id']
+                    && (int) $previousRecipient !== (int) $r['requester_user_id']) {
+                    $this->notify($caseId, (int) $previousRecipient, 'CALENDAR_ACTION_REASSIGNED', $r['request_key'],
+                        'Versi terdahulu telah diganti selepas pindaan kalendar. Sokongan terdahulu kekal dalam sejarah; tindakan baharu mengikut laluan semasa.');
+                }
             }
             AuditEvent::query()->create([
                 'occurred_at' => now(), 'actor_id' => $actorId, 'action_code' => 'leave.calendar.pending_reconciled',
@@ -190,6 +199,30 @@ class CalendarPendingReconciliation
                 'metadata' => ['source' => 'calendar_reconciliation', 'correlation_id' => $key],
             ]);
         }
+    }
+
+    /** A later pending stage is supported only when each previous stage has one real support decision. */
+    public static function supportHistory(int $revisionId, int $currentStep, string $status): array
+    {
+        $route = DB::table('leave_approval_steps')->where('revision_id', $revisionId)->orderBy('step_order')->get();
+        $step = $route->firstWhere('step_order', $currentStep);
+        if ($currentStep < 1 || $step === null
+            || app(LeaveWorkflowTransitionPlanner::class)->statusForStage($step->stage_code) !== $status) {
+            throw new DomainException('Peringkat kelulusan semasa tidak sepadan dengan laluan asal.');
+        }
+        $actions = DB::table('leave_workflow_actions as a')->join('leave_approval_steps as s', 's.id', '=', 'a.approval_step_id')
+            ->where('a.revision_id', $revisionId)->orderBy('s.step_order')
+            ->get(['a.id', 'a.actor_id', 'a.assignment_id', 'a.action_code', 'a.payload_hash', 's.step_order', 's.is_final']);
+        if ($actions->count() !== $currentStep - 1) {
+            throw new DomainException('Sejarah sokongan terdahulu tidak lengkap.');
+        }
+        foreach ($actions as $i => $action) {
+            if ((int) $action->step_order !== $i + 1 || (bool) $action->is_final
+                || ! in_array($action->action_code, ['SUPPORT', 'NOT_SUPPORT'], true)) {
+                throw new DomainException('Keputusan terdahulu bukan sokongan yang sah bagi peringkat semasa.');
+            }
+        }
+        return $actions->map(fn ($action) => (array) $action)->all();
     }
 
     private function notify(int $caseId, int $recipient, string $event, string $reference, string $message): void

@@ -1365,12 +1365,13 @@ class LeaveBalanceTransactionService
             ->where('c.id', $caseId)->where('c.actor_id', $actorId)->where('s.activated_by', $actorId)
             ->where('r.employee_id', $employee->id)->whereColumn('old.revision', 'r.current_revision')
             ->whereColumn('old.request_id', 'r.id')->whereColumn('old.reservation_id', 'c.old_reservation_id')
-            ->where('r.leave_type', 'AL')->where('r.current_step_order', 1)->where('r.attendance_review_required', false)
+            ->where('r.leave_type', 'AL')->where('r.current_step_order', '>=', 1)->where('r.attendance_review_required', false)
             ->whereIn('r.status', ['WAITING_UNIT_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_SUPPORT', 'WAITING_GENERAL_MANAGER_FINAL', 'WAITING_SECRETARY_FINAL'])
-            ->first(['c.*', 'r.request_key', 'old.revision as old_revision_number']);
-        if ($case === null || DB::table('leave_workflow_actions')->where('revision_id', $case->old_revision_id)->exists()) {
+            ->first(['c.*', 'r.request_key', 'r.current_step_order', 'r.status as request_status', 'old.revision as old_revision_number']);
+        if ($case === null) {
             throw new DomainException('Calendar reconciliation case is no longer valid for the current pending revision.');
         }
+        CalendarPendingReconciliation::supportHistory((int) $case->old_revision_id, (int) $case->current_step_order, $case->request_status);
 
         return $case;
     }
